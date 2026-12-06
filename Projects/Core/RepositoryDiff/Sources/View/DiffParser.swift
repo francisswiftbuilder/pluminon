@@ -22,7 +22,8 @@ public enum DiffParser {
 		_ diff: String,
 		checksCancellation: Bool
 	) throws -> [DiffLine] {
-		let sourceLines = diff.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+		let sourceLines = diff.utf8.split(separator: 0x0A, omittingEmptySubsequences: false)
+			.map { String(decoding: $0, as: UTF8.self) }
 		var oldLineNumber: Int?
 		var newLineNumber: Int?
 		var lines: [DiffLine] = []

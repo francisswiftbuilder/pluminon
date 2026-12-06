@@ -19,6 +19,43 @@ struct RepositoryTabsViewModelTests {
 		#expect(viewModel.selectedTabID == second.id)
 	}
 
+	@Test(arguments: [false, true])
+	func unavailableRepositoriesStaySavedButDoNotRestoreUntilAccessible(hasAvailableRepository: Bool)
+		throws
+	{
+		let missing = makeSavedRepository(
+			name: "External", position: 0, isSelected: true, isAvailable: false)
+		let available = makeSavedRepository(name: "Local", position: 1, isSelected: false)
+		let store = SavedRepositoryStoreSpy(
+			repositories: hasAvailableRepository ? [missing, available] : [missing])
+		let model = makeRepositoryTabsViewModel(savedRepositoryStore: store)
+
+		let restoration = try #require(model.requestWindowRestoration(currentRepositoryID: missing.id))
+		#expect(restoration.primaryRepositoryID == (hasAvailableRepository ? available.id : nil))
+		#expect(restoration.additionalRepositoryIDs.isEmpty)
+		#expect(model.tab(id: missing.id)?.hasLoadedContent == false)
+		#expect(store.repositories.first?.id == missing.id)
+		#expect(store.repositories.first?.isSelected == true)
+
+		var openedIDs: [UUID] = []
+		let actions = RepositoryTabsViewModel.Actions { openedIDs.append($0) }
+		#expect(throws: GitRepositoryError.self) {
+			try model.openSavedRepository(missing.id, actions: actions)
+		}
+		#expect(openedIDs.isEmpty)
+		#expect(model.alertMessage == nil)
+
+		let reconnected = SavedRepository(
+			id: missing.id, name: missing.name, url: URL(fileURLWithPath: "/tmp/Reconnected"),
+			position: missing.position, isSelected: true)
+		store.savedRepositoryOverride = reconnected
+		_ = try store.requestSaveRepository(at: reconnected.url)
+		try model.openSavedRepository(missing.id, actions: actions)
+		#expect(openedIDs == [missing.id])
+		#expect(model.tab(id: missing.id)?.repository == reconnected)
+		#expect(model.tab(id: missing.id)?.workspace.viewModel.repositoryURL == reconnected.url)
+	}
+
 	@Test
 	func testSelectingCurrentRepositoryDoesNotPersistSelectionAgain() {
 		let repository = makeSavedRepository(name: "Current", position: 0, isSelected: true)
@@ -161,31 +198,24 @@ struct RepositoryTabsViewModelTests {
 	}
 
 	@Test
-	func testSidebarSelectionActivationOwnsWorkspaceNavigation() {
+	func testSidebarNavigationDoesNotSelectOtherRepositoryWindows() throws {
 		let repository = makeSavedRepository(name: "Current", position: 0, isSelected: true)
 		let store = SavedRepositoryStoreSpy(repositories: [repository])
 		let viewModel = makeRepositoryTabsViewModel(savedRepositoryStore: store)
-		let selection = RepositorySidebarSelection.section(
-			repositoryID: repository.id,
-			section: .history
-		)
+		let navigation = try #require(viewModel.selectedTab?.workspace.viewModel.navigation)
 
-		#expect(viewModel.selectedWorkspace?.selectedSection == .changes)
+		#expect(navigation.selectedSection == .changes)
 
-		viewModel.didActivateSidebarSelection(selection)
+		navigation.selectSidebarItem(.section(.history))
 
-		#expect(viewModel.selectedWorkspace?.selectedSection == .history)
+		#expect(navigation.selectedSection == .history)
+		#expect(viewModel.selectedTabID == repository.id)
 		#expect(store.selectionRequestIDs.isEmpty)
 	}
 
 	@Test
-	func testWindowViewModelOwnsImporterCloneAndSidebarState() async {
+	func testWindowViewModelConsumesCloneImporterRequest() {
 		let viewModel = RepositoryWindowViewModel()
-		let repositoryID = UUID()
-		let selection = RepositorySidebarSelection.section(
-			repositoryID: repositoryID,
-			section: .history
-		)
 
 		viewModel.didPresentCloneDestinationImporter(
 			remoteURL: "  https://github.com/owner/Pluminon.git  ")
@@ -197,10 +227,6 @@ struct RepositoryTabsViewModelTests {
 			Issue.record("Expected a clone folder import request")
 		}
 		#expect(!(viewModel.isFolderImporterPresented))
-
-		await viewModel.didSelectSidebarItem(selection)
-
-		#expect(viewModel.sidebarSelection == selection)
 	}
 
 	@Test
@@ -285,12 +311,14 @@ struct RepositoryTabsViewModelTests {
 		let viewModel = makeRepositoryTabsViewModel(savedRepositoryStore: store)
 
 		viewModel.didPrepareTab(background.id)
-		viewModel.didActivateSidebarSelection(.section(repositoryID: background.id, section: .history))
+		let backgroundNavigation = viewModel.tab(id: background.id)?.workspace.viewModel.navigation
+		backgroundNavigation?.selectSidebarItem(.section(.history))
 
 		#expect(viewModel.selectedTabID == first.id)
 		#expect(store.selectionRequestIDs.isEmpty)
 		#expect(viewModel.tab(id: background.id)?.hasLoadedContent == true)
-		#expect(viewModel.tab(id: background.id)?.workspace.viewModel.selectedSection == .history)
+		#expect(backgroundNavigation?.selectedSection == .history)
+		#expect(viewModel.selectedTab?.workspace.viewModel.navigation.selectedSection == .changes)
 	}
 
 	@Test
@@ -356,7 +384,7 @@ struct RepositoryTabsViewModelTests {
 		let workspace = try #require(viewModel.tab(id: repository.id)?.workspace)
 		workspace.commitViewModel.subject = "Uncommitted subject"
 		workspace.commitViewModel.body = "Uncommitted body"
-		workspace.viewModel.didSelectSection(.history)
+		workspace.viewModel.navigation.selectSidebarItem(.section(.history))
 		store.savedRepositoryOverride = movedRepository
 
 		viewModel.didChooseRepository(movedURL, actions: .init(didOpenRepository: { _ in }))
@@ -371,7 +399,7 @@ struct RepositoryTabsViewModelTests {
 		#expect(viewModel.tab(id: repository.id)?.workspace === workspace)
 		#expect(workspace.commitViewModel.subject == "Uncommitted subject")
 		#expect(workspace.commitViewModel.body == "Uncommitted body")
-		#expect(workspace.viewModel.selectedSection == .history)
+		#expect(workspace.viewModel.navigation.selectedSection == .history)
 	}
 
 	private func waitUntil(
@@ -392,14 +420,16 @@ struct RepositoryTabsViewModelTests {
 	private func makeSavedRepository(
 		name: String,
 		position: Int,
-		isSelected: Bool
+		isSelected: Bool,
+		isAvailable: Bool = true
 	) -> SavedRepository {
 		SavedRepository(
 			id: UUID(),
 			name: name,
 			url: URL(fileURLWithPath: "/tmp/\(name)"),
 			position: position,
-			isSelected: isSelected
+			isSelected: isSelected,
+			isAvailable: isAvailable
 		)
 	}
 }

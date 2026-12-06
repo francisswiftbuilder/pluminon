@@ -30,7 +30,10 @@ public protocol RepositoryOperationsUseCase: Sendable {
 		expecting expectedContents: String,
 		at repositoryURL: URL
 	) async throws -> RepositorySnapshot
-	func markResolved(path: String, at repositoryURL: URL) async throws -> RepositorySnapshot
+	func markResolved(
+		_ conflict: GitConflict, expecting content: GitConflictContent, at repositoryURL: URL
+	)
+		async throws -> RepositorySnapshot
 	func perform(
 		_ action: RepositoryOperationAction,
 		for operation: RepositoryOperationKind,

@@ -11,9 +11,9 @@ public protocol RepositoryStashesUseCase: Sendable {
 	) async throws -> GitImageDiff
 	func createStash(message: String, includeUntracked: Bool, at repositoryURL: URL) async throws
 		-> RepositoryStashMutationResult
-	func applyStash(_ stash: GitStash, at repositoryURL: URL) async throws
+	func applyStash(_ stash: GitStash, restoreIndex: Bool, at repositoryURL: URL) async throws
 		-> RepositoryStashMutationResult
-	func popStash(_ stash: GitStash, at repositoryURL: URL) async throws
+	func popStash(_ stash: GitStash, restoreIndex: Bool, at repositoryURL: URL) async throws
 		-> RepositoryStashMutationResult
 	func dropStash(_ stash: GitStash, at repositoryURL: URL) async throws
 		-> RepositoryStashMutationResult

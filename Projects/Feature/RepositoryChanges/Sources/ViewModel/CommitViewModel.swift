@@ -49,6 +49,7 @@ public final class CommitViewModel {
 	private let dependencies: Dependencies
 	private let actions: Actions
 	private var commits: [GitCommit] = []
+	private var currentBranch: GitBranch?
 	@ObservationIgnored private var mutationTask: Task<Void, Never>?
 	private var activeMutationRequestID: Int?
 	private var mutationRequestSequence = 0
@@ -97,23 +98,27 @@ public final class CommitViewModel {
 	}
 
 	var canAmendCommit: Bool {
-		hasCommits && !isDetached && !isLoading
+		currentBranch != nil && !isDetached && !isLoading
 	}
 
 	public func apply(_ snapshot: RepositorySnapshot) {
 		planningViewModel?.apply(snapshot)
+		let branch = snapshot.operationState.isIdle ? snapshot.branches.first(where: \.isCurrent) : nil
+		if isAmendingCommit,
+			branch?.name != currentBranch?.name || branch?.hash != currentBranch?.hash
+		{
+			setAmendingCommit(false)
+		}
+		currentBranch = branch
 		let nextAvailability = CommitAvailability(
 			hasStagedChanges: snapshot.changes.contains(where: \.isStaged),
-			hasCommits: !snapshot.commits.isEmpty,
+			hasCommits: branch != nil || !snapshot.commits.isEmpty,
 			isDetached: snapshot.operationState.isDetached
 		)
 		if availability != nextAvailability {
 			availability = nextAvailability
 		}
 		commits = snapshot.commits
-		if commits.isEmpty, isAmendingCommit {
-			setAmendingCommit(false)
-		}
 	}
 
 	public func reset() {
@@ -121,6 +126,7 @@ public final class CommitViewModel {
 		subject = ""
 		body = ""
 		commits = []
+		currentBranch = nil
 		availability = .empty
 		setAmendingCommit(false)
 	}
@@ -143,13 +149,13 @@ public final class CommitViewModel {
 			trimmedBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 			? ""
 			: trimmedBody
-		let amend = isAmendingCommit
+		let branch = isAmendingCommit ? currentBranch : nil
 		let changesUseCase = dependencies.changesUseCase
 		requestMutation {
 			try await changesUseCase.commit(
 				subject: subject,
 				body: body,
-				amend: amend,
+				amending: branch,
 				at: repositoryURL
 			)
 		} didSucceed: { [weak self] in
@@ -165,12 +171,14 @@ public final class CommitViewModel {
 	func didRequestAmendWithoutEditingMessage() {
 		guard
 			let repositoryURL = dependencies.repositoryURL(),
+			let currentBranch,
 			hasStagedChanges,
 			canAmendCommit
 		else { return }
 		let changesUseCase = dependencies.changesUseCase
 		requestMutation {
 			try await changesUseCase.amendWithoutEditingMessage(
+				expecting: currentBranch,
 				at: repositoryURL
 			)
 		}
@@ -188,11 +196,7 @@ public final class CommitViewModel {
 	}
 
 	private var currentCommit: GitCommit? {
-		commits.first {
-			$0.references.contains { reference in
-				reference == "HEAD" || reference.hasPrefix("HEAD -> ")
-			}
-		} ?? commits.first
+		commits.first { $0.hash == currentBranch?.hash }
 	}
 
 	private func setAmendingCommit(_ isAmending: Bool) {

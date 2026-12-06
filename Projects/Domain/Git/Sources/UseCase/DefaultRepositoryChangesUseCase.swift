@@ -2,10 +2,10 @@ import DomainGitInterface
 import Foundation
 
 public struct DefaultRepositoryChangesUseCase: RepositoryChangesUseCase {
-	private let repository: any GitRepository
+	private let repository: any GitChangesRepository
 	private let content: any RepositoryContentUseCase
 
-	public init(repository: any GitRepository, content: any RepositoryContentUseCase) {
+	public init(repository: any GitChangesRepository, content: any RepositoryContentUseCase) {
 		self.repository = repository
 		self.content = content
 	}
@@ -165,20 +165,25 @@ public struct DefaultRepositoryChangesUseCase: RepositoryChangesUseCase {
 		return try await content.loadSnapshot(at: repositoryURL)
 	}
 
-	public func commit(subject: String, body: String, amend: Bool, at repositoryURL: URL) async throws
+	public func commit(
+		subject: String, body: String, amending branch: GitBranch?, at repositoryURL: URL
+	) async throws
 		-> RepositorySnapshot
 	{
 		try await repository.requestCommit(
 			subject: subject,
 			body: body,
-			amend: amend,
+			amending: branch,
 			at: repositoryURL
 		)
 		return try await content.loadSnapshot(at: repositoryURL)
 	}
 
-	public func amendWithoutEditingMessage(at repositoryURL: URL) async throws -> RepositorySnapshot {
-		try await repository.requestAmendWithoutEditingMessage(at: repositoryURL)
+	public func amendWithoutEditingMessage(expecting branch: GitBranch, at repositoryURL: URL)
+		async throws
+		-> RepositorySnapshot
+	{
+		try await repository.requestAmendWithoutEditingMessage(expecting: branch, at: repositoryURL)
 		return try await content.loadSnapshot(at: repositoryURL)
 	}
 }

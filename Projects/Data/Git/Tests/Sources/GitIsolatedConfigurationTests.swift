@@ -20,20 +20,24 @@ struct GitIsolatedConfigurationTests {
 			"http.https://github.com/.extraHeader": "Authorization: Basic repository-account",
 			"http.cookieFile": "/external/cookies",
 			"http.https://github.com/.cookieFile": "/repository/cookies",
+			"http.proactiveAuth": "basic",
+			"http.https://github.com/.proactiveAuth": "basic",
 		]
 		for (key, value) in settings {
 			_ = try await runner.requestRun(
 				arguments: ["config", "--local", key, value], at: repositoryURL)
 		}
 
-		for key in ["http.extraHeader", "http.cookieFile"] {
+		for (key, expected) in [
+			"http.extraHeader": "", "http.cookieFile": "", "http.proactiveAuth": "none",
+		] {
 			let result = try await runner.requestRun(
 				arguments: ["config", "--get-urlmatch", key, "https://github.com/owner/repo"],
 				at: repositoryURL,
 				acceptedTerminationStatuses: [0, 1],
 				isNetworkOperation: true
 			)
-			#expect(result.standardOutput.trimmingCharacters(in: .newlines).isEmpty)
+			#expect(result.standardOutput.trimmingCharacters(in: .newlines) == expected)
 		}
 		for (key, value) in settings {
 			let result = try await runner.requestRun(
@@ -186,7 +190,7 @@ struct GitIsolatedConfigurationTests {
 			to: repositoryURL.appending(path: "README.md"), atomically: true, encoding: .utf8)
 		try await repository.requestStage(path: "README.md", at: repositoryURL)
 		try await repository.requestCommit(
-			subject: "First commit", body: "Commit description", amend: false, at: repositoryURL)
+			subject: "First commit", body: "Commit description", at: repositoryURL)
 		try await repository.requestPush(
 			.setUpstream(remoteName: "origin", branchName: "main"), at: repositoryURL)
 
@@ -218,7 +222,7 @@ struct GitIsolatedConfigurationTests {
 
 		do {
 			try await repository.requestCommit(
-				subject: "First commit", body: "", amend: false, at: repositoryURL)
+				subject: "First commit", body: "", at: repositoryURL)
 			Issue.record("Expected missing identity guidance")
 		} catch GitRepositoryError.commandFailed(let message) {
 			#expect(message.contains("Settings → Accounts"))
@@ -228,7 +232,7 @@ struct GitIsolatedConfigurationTests {
 		try GitIdentityConfiguration(name: "Pluminon Author", email: "pluminon@example.com").save(
 			to: configURL)
 		try await repository.requestCommit(
-			subject: "First commit", body: "", amend: false, at: repositoryURL)
+			subject: "First commit", body: "", at: repositoryURL)
 		let commits = try await repository.requestCommitHistory(at: repositoryURL)
 		#expect(commits.map(\.subject) == ["First commit"])
 	}
@@ -298,6 +302,30 @@ struct GitIsolatedConfigurationTests {
 				+ repositoryURL.appending(path: "share/git-core/templates").path + "\n")
 	}
 
+	@Test(arguments: [false, true])
+	func bundledGitExposesStandardToolInstallationsToHooks(network: Bool) async throws {
+		let url = try makeTemporaryRepository()
+		defer { try? FileManager.default.removeItem(at: url) }
+		let runner = GitProcessRunner(
+			configuration: GitProcessConfiguration(
+				runtimeURL: url.appending(path: "runtime"),
+				globalConfigurationURL: url.appending(path: ".git/app.config")),
+			credentialStore: GitCredentialPersistingStub())
+		let result = try await runner.requestRun(
+			arguments: ["-c", "alias.toolpath=!printf '%s' \"$PATH\"", "toolpath"],
+			at: url, environment: ["PATH": "/custom/inherited"], isNetworkOperation: network)
+		let paths = result.standardOutput.split(separator: ":")
+		#expect(
+			paths.prefix(2).map(String.init) == [
+				url.appending(path: "runtime/libexec/git-core").path,
+				url.appending(path: "runtime/bin").path,
+			])
+		#expect(!paths.contains("/custom/inherited"))
+		#expect(paths.contains("/opt/homebrew/bin"))
+		#expect(paths.contains("/usr/local/bin"))
+		#expect(paths.contains { $0.hasSuffix("/.local/share/mise/shims") })
+	}
+
 	@Test
 	func testBundledRuntimeExposesOnlyGitLFSToCheckoutHook() async throws {
 		let repositoryURL = try makeTemporaryRepository()
@@ -350,9 +378,16 @@ struct GitIsolatedConfigurationTests {
 	func testMissingGitLFSRejectsStagingInsteadOfStoringABinaryBlob() async throws {
 		let repositoryURL = try makeTemporaryRepository()
 		defer { try? FileManager.default.removeItem(at: repositoryURL) }
+		let runtimeURL = repositoryURL.appending(path: "runtime", directoryHint: .isDirectory)
+		let runtimeBin = runtimeURL.appending(path: "bin", directoryHint: .isDirectory)
+		try FileManager.default.createDirectory(at: runtimeBin, withIntermediateDirectories: true)
+		let fallback = runtimeBin.appending(path: "git-lfs")
+		try "#!/bin/sh\n: > lfs-fallback-was-called\nexit 23\n".write(
+			to: fallback, atomically: true, encoding: .utf8)
+		try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: fallback.path)
 		let runner = GitProcessRunner(
 			configuration: GitProcessConfiguration(
-				runtimeURL: repositoryURL.appending(path: "runtime"),
+				runtimeURL: runtimeURL,
 				globalConfigurationURL: repositoryURL.appending(path: ".git/app.config")),
 			credentialStore: GitCredentialPersistingStub(), lfsExecutableURLs: [])
 		try "*.bin filter=lfs -text\n".write(
@@ -368,6 +403,9 @@ struct GitIsolatedConfigurationTests {
 		let index = try await runner.requestRun(
 			arguments: ["ls-files", "asset.bin"], at: repositoryURL)
 		#expect(index.standardOutput.isEmpty)
+		#expect(
+			!FileManager.default.fileExists(
+				atPath: repositoryURL.appending(path: "lfs-fallback-was-called").path))
 	}
 
 	@Test(

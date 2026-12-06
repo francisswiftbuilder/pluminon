@@ -2,10 +2,10 @@ import DomainGitInterface
 import Foundation
 
 public struct DefaultRepositoryOperationsUseCase: RepositoryOperationsUseCase {
-	private let repository: any GitRepository
+	private let repository: any GitOperationsRepository
 	private let content: any RepositoryContentUseCase
 
-	public init(repository: any GitRepository, content: any RepositoryContentUseCase) {
+	public init(repository: any GitOperationsRepository, content: any RepositoryContentUseCase) {
 		self.repository = repository
 		self.content = content
 	}
@@ -81,9 +81,14 @@ public struct DefaultRepositoryOperationsUseCase: RepositoryOperationsUseCase {
 		return try await content.loadSnapshot(at: repositoryURL)
 	}
 
-	public func markResolved(path: String, at repositoryURL: URL) async throws -> RepositorySnapshot {
-		try await repository.requestMarkConflictResolved(path: path, at: repositoryURL)
-		return try await content.loadSnapshot(at: repositoryURL)
+	public func markResolved(
+		_ conflict: GitConflict, expecting content: GitConflictContent, at repositoryURL: URL
+	)
+		async throws -> RepositorySnapshot
+	{
+		try await repository.requestMarkConflictResolved(
+			conflict, expecting: content, at: repositoryURL)
+		return try await self.content.loadSnapshot(at: repositoryURL)
 	}
 
 	public func perform(

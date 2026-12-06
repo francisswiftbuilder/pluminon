@@ -30,6 +30,7 @@ struct RepositoryWorkspaceToolbar: ToolbarContent {
 
 	var activityDescription: String? {
 		guard allowsRepositoryActions else { return nil }
+		if syncViewModel.isCancelling { return String(localized: "Cancelling Git Operation…") }
 		let branchName = referencesViewModel.switchingBranchName
 		if let activity = syncViewModel.activity,
 			branchName == nil || syncViewModel.isBlockingLocalRefresh
@@ -74,7 +75,7 @@ struct RepositoryWorkspaceToolbar: ToolbarContent {
 			Button("New Branch", systemImage: "arrow.triangle.branch", action: onCreateBranch)
 				.disabled(
 					!allowsRepositoryActions || !referencesViewModel.canCreateBranch || isMutating
-						|| syncViewModel.isLoading
+						|| syncViewModel.isBlockingLocalRefresh
 				)
 				.help("Create a Branch from \(referencesViewModel.currentBranchName)")
 
@@ -82,7 +83,8 @@ struct RepositoryWorkspaceToolbar: ToolbarContent {
 				viewModel.didRequestRefresh()
 			}
 			.disabled(
-				!allowsRepositoryActions || viewModel.isLoading || isMutating || syncViewModel.isLoading
+				!allowsRepositoryActions || viewModel.isLoading || isMutating
+					|| syncViewModel.isBlockingLocalRefresh
 			)
 			.help("Refresh Repository")
 		}
@@ -98,6 +100,13 @@ struct RepositoryWorkspaceToolbar: ToolbarContent {
 				.disabled(!allowsRepositoryActions || isMutating)
 			RepositoryPushMenu(viewModel: syncViewModel)
 				.disabled(!allowsRepositoryActions || isMutating)
+			if allowsRepositoryActions, let activity = syncViewModel.activity {
+				Button(activity.cancellationLabel, systemImage: "xmark.circle") {
+					syncViewModel.didRequestCancelOperation()
+				}
+				.disabled(syncViewModel.isCancelling)
+				.help(activity.cancellationLabel)
+			}
 		}
 	}
 

@@ -103,6 +103,12 @@ struct SwiftDataSavedRepositoryStoreTests {
 		let unavailableRepositoryID = UUID()
 		let unavailableRepositoryURL = repositoryURL.deletingLastPathComponent()
 			.appendingPathComponent(UUID().uuidString, isDirectory: true)
+		try FileManager.default.createDirectory(
+			at: unavailableRepositoryURL, withIntermediateDirectories: true)
+		defer { try? FileManager.default.removeItem(at: unavailableRepositoryURL) }
+		// Linked worktrees have a .git file. An empty mount directory is left behind after ejecting.
+		try Data("gitdir: /tmp/worktrees/fixture\n".utf8).write(
+			to: repositoryURL.appending(path: ".git"))
 		let repositoryID = UUID()
 		context.insert(
 			SavedRepositoryRecord(
@@ -133,6 +139,7 @@ struct SwiftDataSavedRepositoryStoreTests {
 		#expect(
 			repositories.first?.url.standardizedFileURL == unavailableRepositoryURL.standardizedFileURL)
 		#expect(repositories.first?.isSelected == true)
+		#expect(repositories.map(\.isAvailable) == [false, true])
 		#expect(try context.fetchCount(FetchDescriptor<SavedRepositoryRecord>()) == 2)
 	}
 

@@ -66,6 +66,7 @@ struct WorkspaceDetail: View {
 	}
 
 	var body: some View {
+		let selectedSection = viewModel.navigation.selectedSection
 		Group {
 			if viewModel.repositoryURL == nil {
 				EmptyStateView(
@@ -74,8 +75,17 @@ struct WorkspaceDetail: View {
 				)
 			} else if viewModel.isLoadingContent {
 				LoadingStateView(title: "Loading Repository")
+			} else if let error = viewModel.initialLoadError {
+				ContentUnavailableView {
+					Label("Couldn’t Open Repository", systemImage: "folder.badge.exclamationmark")
+				} description: {
+					Text(error).textSelection(.enabled)
+				} actions: {
+					Button("Try Again", action: viewModel.didRequestRefresh)
+						.buttonStyle(.borderedProminent)
+				}
 			} else {
-				switch viewModel.selectedSection ?? .changes {
+				switch selectedSection {
 				case .changes:
 					ChangesView(
 						diffSearchViewModel: changesDiffSearchViewModel,
@@ -122,6 +132,17 @@ struct WorkspaceDetail: View {
 		}
 		.safeAreaInset(edge: .top, spacing: 0) {
 			VStack(spacing: 0) {
+				if selectedSection == .history || selectedSection == .branches,
+					!viewModel.historyWarnings.isEmpty
+				{
+					Label("Some history or tags could not be loaded", systemImage: "exclamationmark.triangle")
+						.font(.caption)
+						.frame(maxWidth: .infinity, alignment: .leading)
+						.padding(8)
+						.background(.bar)
+						.help(viewModel.historyWarnings.joined(separator: "\n\n"))
+						.accessibilityHint(viewModel.historyWarnings.joined(separator: "\n"))
+				}
 				if operationViewModel.operationState.isDetached {
 					RepositoryDetachedHeadBanner(
 						viewModel: referencesViewModel

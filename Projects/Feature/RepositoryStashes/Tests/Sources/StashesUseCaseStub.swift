@@ -40,13 +40,13 @@ actor StashesUseCaseStub: RepositoryStashesUseCase {
 		fatalError()
 	}
 
-	func applyStash(_ stash: GitStash, at repositoryURL: URL) async throws
+	func applyStash(_ stash: GitStash, restoreIndex: Bool, at repositoryURL: URL) async throws
 		-> RepositoryStashMutationResult
 	{
 		fatalError()
 	}
 
-	func popStash(_ stash: GitStash, at repositoryURL: URL) async throws
+	func popStash(_ stash: GitStash, restoreIndex: Bool, at repositoryURL: URL) async throws
 		-> RepositoryStashMutationResult
 	{
 		fatalError()

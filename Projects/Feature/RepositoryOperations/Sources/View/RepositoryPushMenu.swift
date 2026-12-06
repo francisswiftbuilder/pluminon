@@ -31,7 +31,7 @@ public struct RepositoryPushMenu: View {
 			}
 		}
 		.accessibilityLabel("Push")
-		.disabled(viewModel.isLoading || !hasAvailableAction)
+		.disabled(!viewModel.canStartManualOperation || !hasAvailableAction)
 		.help("Push Current Branch or Tags")
 	}
 

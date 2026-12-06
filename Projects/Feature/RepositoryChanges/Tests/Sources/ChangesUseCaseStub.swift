@@ -7,10 +7,11 @@ struct ChangesUseCaseStub: RepositoryChangesUseCase {
 			_, _, _, _ in
 			fatalError()
 		}
-	var commitOperation: @Sendable (String, String, Bool, URL) async throws -> RepositorySnapshot = {
-		_, _, _, _ in
-		fatalError()
-	}
+	var commitOperation:
+		@Sendable (String, String, GitBranch?, URL) async throws -> RepositorySnapshot = {
+			_, _, _, _ in
+			fatalError()
+		}
 	var amendOperation: @Sendable (URL) async throws -> RepositorySnapshot = { _ in
 		fatalError()
 	}
@@ -136,13 +137,15 @@ struct ChangesUseCaseStub: RepositoryChangesUseCase {
 	func commit(
 		subject: String,
 		body: String,
-		amend: Bool,
+		amending branch: GitBranch?,
 		at repositoryURL: URL
 	) async throws -> RepositorySnapshot {
-		try await commitOperation(subject, body, amend, repositoryURL)
+		try await commitOperation(subject, body, branch, repositoryURL)
 	}
 
-	func amendWithoutEditingMessage(at repositoryURL: URL) async throws -> RepositorySnapshot {
+	func amendWithoutEditingMessage(expecting branch: GitBranch, at repositoryURL: URL) async throws
+		-> RepositorySnapshot
+	{
 		try await amendOperation(repositoryURL)
 	}
 }

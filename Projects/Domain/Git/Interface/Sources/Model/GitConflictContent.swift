@@ -10,6 +10,11 @@ public struct GitConflictContent: Hashable, Sendable {
 	public let currentData: Data?
 	public let incomingData: Data?
 	public let workingTreeData: Data?
+	public let indexEntries: String?
+	public let largeWorkingTreeDigest: Data?
+	public let isPreviewLimited: Bool
+	public let isSubmodule: Bool
+	public let submoduleHead: String?
 
 	public init(
 		base: String?,
@@ -20,7 +25,12 @@ public struct GitConflictContent: Hashable, Sendable {
 		baseData: Data? = nil,
 		currentData: Data? = nil,
 		incomingData: Data? = nil,
-		workingTreeData: Data? = nil
+		workingTreeData: Data? = nil,
+		indexEntries: String? = nil,
+		largeWorkingTreeDigest: Data? = nil,
+		isPreviewLimited: Bool = false,
+		isSubmodule: Bool = false,
+		submoduleHead: String? = nil
 	) {
 		self.base = base
 		self.current = current
@@ -31,6 +41,11 @@ public struct GitConflictContent: Hashable, Sendable {
 		self.currentData = currentData
 		self.incomingData = incomingData
 		self.workingTreeData = workingTreeData
+		self.indexEntries = indexEntries
+		self.largeWorkingTreeDigest = largeWorkingTreeDigest
+		self.isPreviewLimited = isPreviewLimited
+		self.isSubmodule = isSubmodule
+		self.submoduleHead = submoduleHead
 	}
 
 	public var hasConflictMarkers: Bool {

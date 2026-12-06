@@ -56,15 +56,15 @@ struct GitCredentialBrokerTests {
 	@Test(arguments: [false, true])
 	func savingHonorsThePromptDecisionAndWaitsForGitSuccess(shouldSave: Bool) throws {
 		let context = try Context()
-		let descriptor = GitCredentialDescriptor(kind: .https, host: "github.com", account: "pluminon")
+		let descriptor = GitCredentialDescriptor(kind: .https, host: "example.com", account: "pluminon")
 		try context.client.setShouldSave(shouldSave)
 
 		_ = try context.client.credential(
 			operation: .store,
-			input: "protocol=https\nhost=github.com\nusername=pluminon\npassword=entered-secret\n\n")
+			input: "protocol=https\nhost=example.com\nusername=pluminon\npassword=entered-secret\n\n")
 		_ = try context.client.credential(
 			operation: .store,
-			input: "protocol=https\nhost=github.com\nusername=pluminon\npassword=entered-secret\n\n")
+			input: "protocol=https\nhost=example.com\nusername=pluminon\npassword=entered-secret\n\n")
 
 		#expect(try context.store.secret(for: descriptor) == nil)
 		context.broker.stop()

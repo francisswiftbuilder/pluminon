@@ -5,6 +5,17 @@ import Testing
 
 struct CommitDiffFileParserTests {
 	@Test
+	func binaryHeadersPreserveSpacesAndDecodeGitOctalPaths() {
+		let diff = #"""
+			diff --git a/logo with a space.png b/logo with a space.png
+			Binary files a/logo with a space.png and b/logo with a space.png differ
+			diff --git "a/\355\225\234\352\270\200.png" "b/\355\225\234\352\270\200.png"
+			Binary files "a/\355\225\234\352\270\200.png" and "b/\355\225\234\352\270\200.png" differ
+			"""#
+		#expect(CommitDiffFileParser.parse(diff).map(\.path) == ["logo with a space.png", "한글.png"])
+	}
+
+	@Test
 	func testCommitDiffFileParserSeparatesChangedFiles() {
 		let diff = """
 			diff --git a/Sources/First.swift b/Sources/First.swift

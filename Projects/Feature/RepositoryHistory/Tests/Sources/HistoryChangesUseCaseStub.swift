@@ -124,13 +124,15 @@ actor HistoryChangesUseCaseStub: RepositoryChangesUseCase {
 	func commit(
 		subject: String,
 		body: String,
-		amend: Bool,
+		amending branch: GitBranch?,
 		at repositoryURL: URL
 	) async throws -> RepositorySnapshot {
 		fatalError()
 	}
 
-	func amendWithoutEditingMessage(at repositoryURL: URL) async throws -> RepositorySnapshot {
+	func amendWithoutEditingMessage(expecting branch: GitBranch, at repositoryURL: URL) async throws
+		-> RepositorySnapshot
+	{
 		fatalError()
 	}
 }

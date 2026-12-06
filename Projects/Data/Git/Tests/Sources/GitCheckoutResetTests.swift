@@ -6,6 +6,161 @@ import Testing
 @testable import DataGit
 
 struct GitCheckoutResetTests {
+	@Test(arguments: ["merge", "rebase", "cherry-pick"], [false, true])
+	func inferredDirectoryMovesProtectTheResolvedDestination(
+		operation: String, automaticRenames: Bool
+	) async throws {
+		let context = try await makeContext()
+		let first = try #require(
+			try await context.repository.requestBranches(at: context.url).first(where: \.isCurrent))
+		if automaticRenames {
+			_ = try await run(["config", "merge.directoryRenames", "true"], in: context)
+		}
+		let old = context.url.appending(path: "old", directoryHint: .isDirectory)
+		let new = context.url.appending(path: "new", directoryHint: .isDirectory)
+		try FileManager.default.createDirectory(at: old, withIntermediateDirectories: false)
+		try Data("original a\n".utf8).write(to: old.appending(path: "a"))
+		try Data("original b\n".utf8).write(to: old.appending(path: "b"))
+		_ = try await run(["add", "old"], in: context)
+		_ = try await run(["commit", "-m", "Initial directory"], in: context)
+		_ = try await run(["switch", "-c", "moved"], in: context)
+		_ = try await run(["mv", "old", "new"], in: context)
+		_ = try await run(["commit", "-m", "Relocate directory"], in: context)
+		_ = try await run(["switch", first.name], in: context)
+		try Data("tracked settings\n".utf8).write(to: old.appending(path: "local.conf"))
+		_ = try await run(["add", "old/local.conf"], in: context)
+		_ = try await run(["commit", "-m", "Track settings"], in: context)
+		let addition = try await run(["rev-parse", "HEAD"], in: context)
+		if operation != "rebase" { _ = try await run(["switch", "moved"], in: context) }
+		try FileManager.default.createDirectory(at: new, withIntermediateDirectories: true)
+		let file = new.appending(path: "local.conf")
+		try Data("new/local.conf\n".utf8).write(to: context.url.appending(path: ".git/info/exclude"))
+		try Data("private settings\n".utf8).write(to: file)
+		let branch = try #require(
+			try await context.repository.requestBranches(at: context.url).first(where: \.isCurrent))
+		do {
+			switch operation {
+			case "merge":
+				try await context.repository.requestMergeBranch(
+					named: first.name, expecting: branch, at: context.url)
+			case "rebase":
+				try await context.repository.requestRebase(
+					onto: "moved", expecting: branch, at: context.url)
+			default:
+				try await context.repository.requestCherryPick(
+					commitHash: addition, mainline: nil, at: context.url)
+			}
+			Issue.record("Expected the inferred path collision to stop the operation")
+		} catch GitRepositoryError.commandFailed(let message) {
+			#expect(message.contains("new/local.conf"))
+		}
+		#expect(try String(contentsOf: file, encoding: .utf8) == "private settings\n")
+		#expect(try await run(["rev-parse", "HEAD"], in: context) == branch.hash)
+	}
+
+	@Test
+	func rebaseProtectsAFilesystemChangeMadeByThePreRebaseHook() async throws {
+		let context = try await makeContext()
+		let first = try #require(
+			try await context.repository.requestBranches(at: context.url).first(where: \.isCurrent))
+		let file = context.url.appending(path: "local.conf")
+		_ = try await run(["switch", "-c", "onto"], in: context)
+		try Data("tracked config\n".utf8).write(to: file)
+		_ = try await run(["add", "local.conf"], in: context)
+		_ = try await run(["commit", "-m", "Track config"], in: context)
+		_ = try await run(["switch", first.name], in: context)
+		try Data("local.conf\n".utf8).write(to: context.url.appending(path: ".git/info/exclude"))
+		let hooks = context.url.appending(path: ".git/check-hooks", directoryHint: .isDirectory)
+		try FileManager.default.createDirectory(at: hooks, withIntermediateDirectories: false)
+		let hook = hooks.appending(path: "pre-rebase")
+		try "#!/bin/sh\nprintf 'generated config\\n' > local.conf\n".write(
+			to: hook, atomically: true, encoding: .utf8)
+		try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: hook.path)
+		_ = try await run(["config", "core.hooksPath", hooks.path], in: context)
+
+		await #expect(throws: GitRepositoryError.self) {
+			try await context.repository.requestRebase(onto: "onto", expecting: first, at: context.url)
+		}
+		#expect(try String(contentsOf: file, encoding: .utf8) == "generated config\n")
+		#expect(try await run(["rev-parse", "HEAD"], in: context) == first.hash)
+	}
+
+	@Test(arguments: ["continue", "skip", "abort"], ["merge", "apply"])
+	func pausedRebaseKeepsAnIgnoredFileCreatedDuringConflictRecovery(action: String, backend: String)
+		async throws
+	{
+		let context = try await makeContext()
+		let first = try #require(
+			try await context.repository.requestBranches(at: context.url).first(where: \.isCurrent))
+		let tracked = context.url.appending(path: "tracked.txt")
+		let protected = context.url.appending(path: "local.conf")
+		_ = try await run(["config", "rebase.backend", backend], in: context)
+		_ = try await run(["switch", "-c", "onto"], in: context)
+		try Data("incoming\n".utf8).write(to: tracked)
+		_ = try await run(["commit", "-a", "-m", "incoming"], in: context)
+		_ = try await run(["switch", first.name], in: context)
+		try Data("current\n".utf8).write(to: tracked)
+		_ = try await run(["commit", "-a", "-m", "first replay"], in: context)
+		try Data("tracked config\n".utf8).write(to: protected)
+		_ = try await run(["add", "local.conf"], in: context)
+		_ = try await run(["commit", "-m", "second replay"], in: context)
+		let branch = try #require(
+			try await context.repository.requestBranches(at: context.url).first(where: \.isCurrent))
+		try await context.repository.requestRebase(onto: "onto", expecting: branch, at: context.url)
+		#expect(try await context.repository.requestOperationState(at: context.url).hasConflicts)
+		if action == "continue" {
+			try Data("resolved\n".utf8).write(to: tracked)
+			_ = try await run(["add", "tracked.txt"], in: context)
+		}
+		try Data("local.conf\n".utf8).write(to: context.url.appending(path: ".git/info/exclude"))
+		try Data("private config\n".utf8).write(to: protected)
+		let request: RepositoryOperationAction =
+			action == "abort" ? .abort : (action == "skip" ? .skip : .continue)
+
+		do {
+			try await context.repository.requestPerformOperationAction(
+				request, for: .rebase, at: context.url)
+			Issue.record("Expected rebase to protect local.conf")
+		} catch GitRepositoryError.commandFailed(let message) {
+			#expect(message.contains("local.conf"))
+		}
+		#expect(try String(contentsOf: protected, encoding: .utf8) == "private config\n")
+		#expect(
+			try await context.repository.requestOperationState(at: context.url).operation?.kind == .rebase
+		)
+	}
+
+	@Test(arguments: [false, true])
+	func cherryPickAndRevertPreserveIgnoredFiles(revert: Bool) async throws {
+		let context = try await makeContext()
+		let branch = try #require(
+			try await context.repository.requestBranches(at: context.url).first(where: \.isCurrent))
+		let file = context.url.appending(path: "local.conf")
+		if !revert { _ = try await run(["switch", "-c", "incoming"], in: context) }
+		try Data("tracked configuration".utf8).write(to: file)
+		_ = try await run(["add", "local.conf"], in: context)
+		_ = try await run(["commit", "-m", "Track config"], in: context)
+		if revert {
+			_ = try await run(["rm", "local.conf"], in: context)
+			_ = try await run(["commit", "-m", "Remove config"], in: context)
+		}
+		let change = try await run(["rev-parse", "HEAD"], in: context)
+		if !revert { _ = try await run(["switch", branch.name], in: context) }
+		try Data("local.conf\n".utf8).write(to: context.url.appending(path: ".git/info/exclude"))
+		try Data("private config".utf8).write(to: file)
+
+		await #expect(throws: GitRepositoryError.self) {
+			if revert {
+				try await context.repository.requestRevert(
+					commitHash: change, mainline: nil, at: context.url)
+			} else {
+				try await context.repository.requestCherryPick(
+					commitHash: change, mainline: nil, at: context.url)
+			}
+		}
+		#expect(try String(contentsOf: file, encoding: .utf8) == "private config")
+	}
+
 	private final class Context: Sendable {
 		let url: URL
 		let runner: GitProcessRunner
@@ -18,6 +173,46 @@ struct GitCheckoutResetTests {
 		}
 
 		deinit { try? FileManager.default.removeItem(at: url) }
+	}
+
+	@Test(arguments: ["merge", "rebase", "pull"])
+	func integrationKeepsIgnoredLocalFilesWhenTheIncomingCommitTracksThem(operation: String)
+		async throws
+	{
+		let context = try await makeContext()
+		let initial = try #require(
+			try await context.repository.requestBranches(at: context.url).first(where: \.isCurrent))
+		let file = context.url.appending(path: "local.conf")
+		_ = try await run(["switch", "-c", "incoming"], in: context)
+		try Data("upstream setting\n".utf8).write(to: file)
+		_ = try await run(["add", "-f", "local.conf"], in: context)
+		_ = try await run(["commit", "-m", "Track local.conf"], in: context)
+		_ = try await run(["switch", initial.name], in: context)
+		try Data("local.conf\n".utf8).write(to: context.url.appending(path: ".git/info/exclude"))
+		try Data("private setting\n".utf8).write(to: file)
+		if operation == "pull" {
+			_ = try await run(["remote", "add", "origin", context.url.path], in: context)
+			_ = try await run(["fetch", "origin"], in: context)
+			_ = try await run(["branch", "--set-upstream-to=origin/incoming"], in: context)
+		}
+		let branch = try #require(
+			try await context.repository.requestBranches(at: context.url).first(where: \.isCurrent))
+		#expect(try await context.repository.requestWorkingTreeChanges(at: context.url).isEmpty)
+
+		await #expect(throws: GitRepositoryError.self) {
+			switch operation {
+			case "merge":
+				try await context.repository.requestMergeBranch(
+					named: "incoming", expecting: branch, at: context.url)
+			case "rebase":
+				try await context.repository.requestRebase(
+					onto: "incoming", expecting: branch, at: context.url)
+			default:
+				_ = try await context.repository.requestPreparePull(expecting: branch, at: context.url)
+			}
+		}
+		#expect(try await run(["rev-parse", "HEAD"], in: context) == initial.hash)
+		#expect(try String(contentsOf: file, encoding: .utf8) == "private setting\n")
 	}
 
 	@Test(arguments: GitResetMode.allCases)

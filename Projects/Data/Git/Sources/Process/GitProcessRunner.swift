@@ -249,7 +249,7 @@ actor GitProcessRunner {
 			"http.cookiefile": "",
 			"http.savecookies": "false",
 			"http.emptyauth": "false",
-			"http.proactiveauth": "basic",
+			"http.proactiveauth": "none",
 			"http.delegation": "none",
 			"credential.helper": "",
 			"credential.username": "",
@@ -359,8 +359,16 @@ actor GitProcessRunner {
 			var paths = [runtimeURL.appending(path: "bin").path]
 			if let lfsExecutableScope {
 				paths.append(lfsExecutableScope.directoryURL.path)
+				result[GitLFSExecutableScope.executableEnvironmentKey] =
+					lfsExecutableScope.executableURL.path
 			}
 			paths += ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+			// Hooks still run during push and during checkout with LFS authentication.
+			let toolHome = FileManager.default.homeDirectoryForCurrentUser
+			paths += [
+				"/opt/homebrew/bin", "/usr/local/bin", toolHome.appending(path: ".local/bin").path,
+				toolHome.appending(path: ".local/share/mise/shims").path,
+			]
 			result["PATH"] = paths.joined(separator: ":")
 		}
 		if isNetworkOperation {
@@ -536,7 +544,9 @@ actor GitProcessRunner {
 		let lowercasedMessage = message.lowercased()
 		if configuration.globalConfigurationURL != nil {
 			if configuration.runtimeURL != nil, lfsExecutableScope?.hasExecutable != true,
-				lowercasedMessage.contains("git-lfs"), lowercasedMessage.contains("not found")
+				lowercasedMessage.contains("git-lfs"),
+				lowercasedMessage.contains("not found")
+					|| lowercasedMessage.contains("no such file or directory")
 			{
 				return .commandFailed(
 					"This operation requires Git LFS. Install git-lfs and reopen Pluminon, then try again.")

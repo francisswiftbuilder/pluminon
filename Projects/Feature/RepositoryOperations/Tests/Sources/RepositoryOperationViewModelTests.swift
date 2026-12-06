@@ -490,6 +490,38 @@ struct RepositoryOperationViewModelTests {
 	}
 
 	@Test
+	func manualPullPreemptsAutomaticFetchAfterItsCleanup() async throws {
+		let gate = SnapshotGate()
+		let pullCalls = Mutex(0)
+		let snapshot = makeSnapshot(
+			branches: [makeBranch(name: "main", isCurrent: true, upstream: "origin/main")],
+			remotes: [.init(name: "origin", fetchURL: "https://example.com/repo.git", pushURL: nil)])
+		var references = OperationsReferencesUseCaseStub { _ in try await gate.load() }
+		references.preparePullOperation = { _ in
+			pullCalls.withLock { $0 += 1 }
+			return RepositoryPullPreparation(outcome: .upToDate, snapshot: snapshot)
+		}
+		let model = makeSyncViewModel(
+			referencesUseCase: references, automaticFetchInterval: .seconds(5))
+		defer {
+			model.onDisappear()
+			Task { await gate.resume(0, returning: snapshot) }
+		}
+		model.apply(snapshot)
+		model.updateAutomaticFetching(isActive: true)
+		try await waitUntil { await gate.requestCount == 1 }
+		#expect(model.activity == .fetchAll)
+		#expect(model.canFetch && model.canPull)
+
+		model.didRequestPull()
+
+		#expect(model.activity == .pull("main"))
+		#expect(pullCalls.withLock { $0 } == 0)
+		await gate.resume(0, returning: snapshot)
+		try await waitUntil { pullCalls.withLock { $0 } == 1 && !model.isLoading }
+	}
+
+	@Test
 	func automaticFetchErrorsStayQuietAndManualFetchStillReportsErrors() async throws {
 		let interactions = Mutex<[Bool]>([])
 		let snapshot = makeSnapshot(

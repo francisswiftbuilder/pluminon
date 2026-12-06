@@ -3,18 +3,17 @@ import Foundation
 
 @MainActor
 public final class DefaultRepositoryTabsUseCase: RepositoryTabsUseCase {
-	private let repository: any GitRepository
+	private let repository: any GitRepositoryOpening
 	private let store: any SavedRepositoryStore
 
-	public init(repository: any GitRepository, store: any SavedRepositoryStore) {
+	public init(repository: any GitRepositoryOpening, store: any SavedRepositoryStore) {
 		self.repository = repository
 		self.store = store
 	}
 
 	public func loadTabs() throws -> RepositoryTabsSnapshot {
 		var repositories = try store.requestRepositories()
-		let selectedRepositoryID =
-			repositories.first(where: { $0.isSelected })?.id ?? repositories.first?.id
+		let selectedRepositoryID = preferredAvailableRepository(in: repositories)?.id
 		if selectedRepositoryID != nil, repositories.contains(where: { $0.isSelected }) == false {
 			try store.requestSelectRepository(id: selectedRepositoryID)
 			repositories = try store.requestRepositories()
@@ -60,18 +59,23 @@ public final class DefaultRepositoryTabsUseCase: RepositoryTabsUseCase {
 		let remainingRepositories = repositories.filter { $0.id != id }
 		let selectedRepositoryID: SavedRepository.ID?
 		if wasSelected {
-			let nextIndex = min(removedIndex, remainingRepositories.count - 1)
-			selectedRepositoryID = nextIndex >= 0 ? remainingRepositories[nextIndex].id : nil
-		} else {
 			selectedRepositoryID =
-				remainingRepositories.first(where: { $0.isSelected })?.id
-				?? remainingRepositories.first?.id
+				remainingRepositories.dropFirst(removedIndex).first(where: \.isAvailable)?.id
+				?? remainingRepositories.prefix(removedIndex).last(where: \.isAvailable)?.id
+		} else {
+			selectedRepositoryID = preferredAvailableRepository(in: remainingRepositories)?.id
 		}
 		try store.requestRemoveRepository(id: id, selecting: selectedRepositoryID)
 		return RepositoryTabsSnapshot(
 			repositories: try store.requestRepositories(),
 			selectedRepositoryID: selectedRepositoryID
 		)
+	}
+
+	private func preferredAvailableRepository(in repositories: [SavedRepository]) -> SavedRepository?
+	{
+		repositories.first(where: { $0.isSelected && $0.isAvailable })
+			?? repositories.first(where: \.isAvailable)
 	}
 
 	private func saveAndSelectRepository(at url: URL) throws -> SavedRepository {

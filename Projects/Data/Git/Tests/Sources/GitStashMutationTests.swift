@@ -6,6 +6,59 @@ import Testing
 @testable import DataGit
 
 struct GitStashMutationTests {
+	@Test(arguments: [false, true])
+	func applyingOrPoppingDoesNotOverwriteAnIgnoredFile(pop: Bool) async throws {
+		let context = try await makeContext()
+		let file = context.url.appending(path: "local.conf")
+		try Data("local.conf\n".utf8).write(to: context.url.appending(path: ".git/info/exclude"))
+		try Data("saved settings\n".utf8).write(to: file)
+		_ = try await run(["add", "-f", "local.conf"], in: context)
+		try await context.repository.requestCreateStash(message: "settings", at: context.url)
+		let stash = try #require(try await context.repository.requestStashes(at: context.url).first)
+		try Data("private settings\n".utf8).write(to: file)
+
+		await #expect(throws: GitRepositoryError.self) {
+			_ =
+				try await
+				(pop
+				? context.repository.requestPopStash(stash, restoreIndex: false, at: context.url)
+				: context.repository.requestApplyStash(stash, at: context.url))
+		}
+		#expect(try String(contentsOf: file, encoding: .utf8) == "private settings\n")
+		#expect(try await context.repository.requestStashes(at: context.url) == [stash])
+	}
+
+	@Test(arguments: [false, true])
+	func applyingPreservesAnIgnoredFileAtAStagedRenameDestination(restoreIndex: Bool) async throws {
+		let context = try await makeContext()
+		try FileManager.default.createDirectory(
+			at: context.url.appending(path: "old"), withIntermediateDirectories: false)
+		try Data("tracked\n".utf8).write(to: context.url.appending(path: "old/tracked.txt"))
+		_ = try await run(["add", "old/tracked.txt"], in: context)
+		_ = try await run(["commit", "-m", "Add tracked directory"], in: context)
+		try Data("local.conf\n".utf8).write(to: context.url.appending(path: ".git/info/exclude"))
+		try Data("saved settings\n".utf8).write(to: context.url.appending(path: "old/local.conf"))
+		_ = try await run(["add", "-f", "old/local.conf"], in: context)
+		try await context.repository.requestCreateStash(message: "settings", at: context.url)
+		let stash = try #require(try await context.repository.requestStashes(at: context.url).first)
+		_ = try await run(["mv", "old", "new"], in: context)
+		let localFile = context.url.appending(path: "new/local.conf")
+		try Data("private settings\n".utf8).write(to: localFile)
+
+		do {
+			try await context.repository.requestApplyStash(
+				stash, restoreIndex: restoreIndex, at: context.url)
+			Issue.record("Expected stash application to protect new/local.conf")
+		} catch GitRepositoryError.commandFailed(let message) {
+			#expect(message.contains("new/local.conf"))
+		}
+		#expect(try String(contentsOf: localFile, encoding: .utf8) == "private settings\n")
+		#expect(
+			try await run(["diff", "--cached", "--name-status", "--find-renames"], in: context)
+				== "R100\told/tracked.txt\tnew/tracked.txt")
+		#expect(try await context.repository.requestStashes(at: context.url) == [stash])
+	}
+
 	private final class Context: Sendable {
 		let url: URL
 		let runner: GitProcessRunner
@@ -264,6 +317,37 @@ struct GitStashMutationTests {
 		#expect(try await run(["show", ":tracked.txt"], in: context) == "staged")
 		#expect(try String(contentsOf: tracked, encoding: .utf8) == "unstaged\n")
 		#expect(try await context.repository.requestStashes(at: context.url) == [selected])
+	}
+
+	@Test(arguments: [false, true])
+	func applyingWithoutStagingRecoversWhenIndexRestorationFails(pop: Bool) async throws {
+		let context = try await makeContext()
+		_ = try await run(["config", "stash.index", "true"], in: context)
+		let file = context.url.appending(path: "tracked.txt")
+		try Data("1\n2\n3\n4\n5\n6\n".utf8).write(to: file)
+		_ = try await run(["add", "tracked.txt"], in: context)
+		_ = try await run(["commit", "-m", "Set up shared lines"], in: context)
+		try Data("1\n2\nsaved\n4\n5\n6\n".utf8).write(to: file)
+		_ = try await run(["add", "tracked.txt"], in: context)
+		try await context.repository.requestCreateStash(message: "staged edit", at: context.url)
+		let stash = try #require(try await context.repository.requestStashes(at: context.url).first)
+		try Data("1\n2\n3\n4\nnew base\n6\n".utf8).write(to: file)
+		_ = try await run(["add", "tracked.txt"], in: context)
+		_ = try await run(["commit", "-m", "Change a different line"], in: context)
+		let failed = try await context.repository.requestApplyStash(stash, at: context.url)
+		guard case .failed = failed else {
+			Issue.record("Expected the original index restoration to fail, got \(failed)")
+			return
+		}
+		let recovered =
+			try await
+			(pop
+			? context.repository.requestPopStash(stash, restoreIndex: false, at: context.url)
+			: context.repository.requestApplyStash(stash, restoreIndex: false, at: context.url))
+		#expect(recovered == .completed)
+		#expect(try String(contentsOf: file, encoding: .utf8) == "1\n2\nsaved\n4\nnew base\n6\n")
+		#expect(try await run(["diff", "--cached", "--name-only"], in: context).isEmpty)
+		#expect(try await context.repository.requestStashes(at: context.url) == (pop ? [] : [stash]))
 	}
 
 	@Test

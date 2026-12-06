@@ -33,7 +33,7 @@ struct RemoteActionBar: View {
 				viewModel: syncViewModel,
 				preferredRemoteName: preferredRemoteName
 			)
-			.disabled(preferredRemoteName == nil || syncViewModel.isLoading)
+			.disabled(preferredRemoteName == nil)
 		}
 		.padding(.horizontal, 12)
 		.padding(.vertical, 10)

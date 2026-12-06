@@ -27,6 +27,8 @@ public struct RepositoryOperationBanner: View {
 					Text(statusMessage)
 						.font(.caption)
 						.foregroundStyle(.secondary)
+						.lineLimit(2)
+						.help(statusMessage)
 				}
 				Spacer(minLength: 12)
 				if operationViewModel.operationState.hasConflicts {
@@ -71,6 +73,7 @@ public struct RepositoryOperationBanner: View {
 		switch operationViewModel.operationState.operation?.kind {
 		case .merge: return "Merge in Progress"
 		case .rebase: return "Rebase in Progress"
+		case .applyMailbox: return "Applying Patches"
 		case .cherryPick: return "Cherry-pick in Progress"
 		case .revert: return "Revert in Progress"
 		case .none: return "Conflicts"
@@ -84,6 +87,7 @@ public struct RepositoryOperationBanner: View {
 	}
 
 	private var statusMessage: String {
+		if let error = operationViewModel.mutationErrorMessage { return error }
 		let count = operationViewModel.operationState.conflicts.count
 		guard count > 0 else { return "The repository is ready to continue." }
 		return "Resolve \(count) conflict\(count == 1 ? "" : "s") before continuing."

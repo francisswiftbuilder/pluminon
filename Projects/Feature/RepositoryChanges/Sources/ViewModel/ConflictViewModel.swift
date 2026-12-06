@@ -72,7 +72,7 @@ public final class ConflictViewModel {
 	var currentLabel: String {
 		switch operationState.operation?.kind {
 		case .rebase: return "Target Branch"
-		case .cherryPick, .revert: return "Current Branch"
+		case .applyMailbox, .cherryPick, .revert: return "Current Branch"
 		case .merge, .none: return "Current"
 		}
 	}
@@ -80,6 +80,7 @@ public final class ConflictViewModel {
 	var incomingLabel: String {
 		switch operationState.operation?.kind {
 		case .rebase: return "Replayed Commit"
+		case .applyMailbox: return "Incoming Patch"
 		case .cherryPick: return "Picked Commit"
 		case .revert: return "Reverted Result"
 		case .merge, .none: return "Incoming"
@@ -192,7 +193,7 @@ public final class ConflictViewModel {
 	}
 
 	func canResolveFile(_ conflict: GitConflict) -> Bool {
-		selectedConflict == conflict && content != nil && !isLoadingContent && !isLoading
+		selectedConflict == conflict && content?.isSubmodule == false && !isLoadingContent && !isLoading
 	}
 
 	func didResolve(_ conflict: GitConflict, using resolution: GitConflictResolution) {
@@ -286,12 +287,12 @@ public final class ConflictViewModel {
 				if selectedConflict == conflict, content != loadedContent {
 					content = loadedContent
 				}
-				if loadedContent.hasConflictMarkers {
-					pendingConfirmation = .markResolved(conflict)
+				if loadedContent.hasConflictMarkers || loadedContent.largeWorkingTreeDigest != nil {
+					pendingConfirmation = .markResolved(conflict, loadedContent)
 					return
 				}
 				let snapshot = try await dependencies.operationsUseCase.markResolved(
-					path: conflict.path,
+					conflict, expecting: loadedContent,
 					at: repositoryURL
 				)
 				guard !Task.isCancelled, activeMutationRequestID == requestID,
@@ -335,7 +336,7 @@ public final class ConflictViewModel {
 
 	func didConfirmPendingConfirmation() {
 		guard
-			case .markResolved(let conflict) = pendingConfirmation,
+			case .markResolved(let conflict, let reviewedContent) = pendingConfirmation,
 			let repositoryURL = dependencies.repositoryURL(),
 			!isLoadingContent,
 			!isLoading
@@ -343,7 +344,7 @@ public final class ConflictViewModel {
 		pendingConfirmation = nil
 		requestMutation {
 			try await self.dependencies.operationsUseCase.markResolved(
-				path: conflict.path,
+				conflict, expecting: reviewedContent,
 				at: repositoryURL
 			)
 		}

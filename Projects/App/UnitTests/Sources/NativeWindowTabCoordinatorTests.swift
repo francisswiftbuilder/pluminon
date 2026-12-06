@@ -186,6 +186,50 @@ struct NativeWindowTabCoordinatorTests {
 	}
 
 	@Test
+	func restoredBackgroundTabsLoadWhenSelected() async throws {
+		let primary = makeRepository(position: 0)
+		let background = makeRepository(position: 1, isSelected: false)
+		let model = makeRepositoryTabsViewModel(
+			savedRepositoryStore: SavedRepositoryStoreSpy(repositories: [primary, background]))
+		let account = GitAccountViewModel()
+		let makeRootView: NativeWindowTabCoordinator.RootViewFactory = { id in
+			AnyView(
+				RepositoryTabsView(
+					viewModel: model, accountViewModel: account,
+					windowViewModel: RepositoryWindowViewModel(), repositoryID: id))
+		}
+		let coordinator = NativeWindowTabCoordinator(
+			actions: .init(
+				didSelectRepository: model.didSelectTab,
+				didCloseRepository: model.didCloseRepositoryWindow,
+				didCloseLastWindow: model.didCloseLastRepositoryWindow),
+			makeRootView: makeRootView)
+		let existingWindows = Set(NSApp.windows.map(ObjectIdentifier.init))
+		defer { closeWindows(openedAfter: existingWindows, using: coordinator) }
+		let window = makeWindow()
+		let rootView = makeRootView(.constant(primary.id)).environment(
+			\.windowTabCoordinator, coordinator)
+		window.contentViewController = NSHostingController(rootView: rootView)
+		coordinator.register(window, repositoryID: primary.id)
+		window.makeKeyAndOrderFront(nil)
+		try await waitForLayout(in: try #require(window.contentView))
+
+		#expect(window.tabGroup?.windows.count == 2)
+		#expect(model.tab(id: primary.id)?.hasLoadedContent == true)
+		#expect(model.tab(id: background.id)?.hasLoadedContent == false)
+		#expect(model.tab(id: background.id)?.workspace.viewModel.isLoading == false)
+		#expect(model.tab(id: background.id)?.workspace.viewModel.isLoadingContent == true)
+
+		#expect(coordinator.focusRepositoryIfOpen(background.id))
+		#expect(model.tab(id: background.id)?.hasLoadedContent == true)
+
+		model.didRequestRemoveRepository(background.id)
+		coordinator.closeRepositoryWindows(background.id)
+		#expect(window.tabGroup?.windows == [window])
+		#expect(model.tabs.map(\.id) == [primary.id])
+	}
+
+	@Test
 	func testSingleTabShowsTheTabBarAndCanOpenAnEmptyTab() throws {
 		let repository = makeRepository()
 		let coordinator = makeCoordinator(

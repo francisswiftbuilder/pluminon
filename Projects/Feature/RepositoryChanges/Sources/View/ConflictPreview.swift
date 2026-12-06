@@ -101,7 +101,19 @@ struct ConflictPreview: View {
 	@ViewBuilder
 	private var conflictContent: some View {
 		if let content = viewModel.content {
-			if DiffImageFileSupport.isSupported(path: conflict.path) {
+			if content.isSubmodule {
+				EmptyStateView(
+					title: "Submodule Conflict",
+					message: "Check out the desired commit in the submodule, then choose Mark Resolved.",
+					systemImage: "arrow.triangle.branch"
+				)
+			} else if content.isPreviewLimited && content.hunks.isEmpty {
+				EmptyStateView(
+					title: "File Too Large to Preview",
+					message: "Choose a version in File Actions or resolve the file in an editor.",
+					systemImage: "doc.questionmark"
+				)
+			} else if DiffImageFileSupport.isSupported(path: conflict.path) {
 				ImageDiffView(
 					diff: GitImageDiff(
 						before: content.currentData,

@@ -8,6 +8,8 @@ public struct RepositorySnapshot: Sendable {
 	public let tags: [GitTag]
 	public let stashes: [GitStash]
 	public let fileTree: [RepositoryTreeNode]
+	public let historyWarning: String?
+	public let tagsWarning: String?
 
 	public init(
 		changes: [WorkingTreeChange],
@@ -18,7 +20,9 @@ public struct RepositorySnapshot: Sendable {
 		operationState: RepositoryOperationState,
 		tags: [GitTag],
 		stashes: [GitStash],
-		fileTree: [RepositoryTreeNode]
+		fileTree: [RepositoryTreeNode],
+		historyWarning: String? = nil,
+		tagsWarning: String? = nil
 	) {
 		self.changes = changes
 		self.amendChanges = amendChanges
@@ -29,5 +33,7 @@ public struct RepositorySnapshot: Sendable {
 		self.tags = tags
 		self.stashes = stashes
 		self.fileTree = fileTree
+		self.historyWarning = historyWarning
+		self.tagsWarning = tagsWarning
 	}
 }

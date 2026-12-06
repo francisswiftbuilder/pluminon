@@ -535,6 +535,7 @@ public final class RepositoryReferencesViewModel {
 		switch operationState.operation?.kind {
 		case .merge: return "Merge in Progress"
 		case .rebase: return "Rebase in Progress"
+		case .applyMailbox: return "Applying Patches"
 		case .cherryPick: return "Cherry-pick in Progress"
 		case .revert: return "Revert in Progress"
 		case .none: return operationState.isDetached ? "Detached HEAD" : "No Branch"

@@ -7,6 +7,7 @@ protocol RepositoryWindowTabCoordinating: AnyObject, Sendable {
 	func register(_ window: NSWindow, repositoryID: UUID?)
 	func openNewTab(repositoryID: UUID?, from existingWindow: NSWindow?)
 	func focusRepositoryIfOpen(_ id: UUID) -> Bool
+	func closeRepositoryWindows(_ id: UUID)
 	func restoreRepositoryWindows(_ restoration: RepositoryWindowRestoration)
 	func prepareForTermination()
 }

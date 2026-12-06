@@ -366,7 +366,7 @@ struct GitProcessSecurityTests {
 		try Data("content\n".utf8).write(to: url.appending(path: "file.txt"))
 		try await repository.requestStage(path: "file.txt", at: url)
 
-		try await repository.requestCommit(subject: "base", body: "", amend: false, at: url)
+		try await repository.requestCommit(subject: "base", body: "", at: url)
 
 		let packs = try FileManager.default.contentsOfDirectory(
 			atPath: url.appending(path: ".git/objects/pack").path)

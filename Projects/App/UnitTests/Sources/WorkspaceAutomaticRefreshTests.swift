@@ -365,7 +365,7 @@ struct WorkspaceAutomaticRefreshTests {
 				distributeSnapshot: { snapshot, _, revalidates in
 					receive(snapshot)
 					revalidate(revalidates)
-				}, refreshDiffPresentation: {}, focusConflict: { _ in }, activateSidebarSelection: { _ in }),
+				}, refreshDiffPresentation: {}),
 			repositoryURL: URL(fileURLWithPath: "/repo"))
 	}
 

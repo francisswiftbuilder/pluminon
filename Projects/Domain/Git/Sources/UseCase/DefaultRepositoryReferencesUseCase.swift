@@ -2,10 +2,10 @@ import DomainGitInterface
 import Foundation
 
 public struct DefaultRepositoryReferencesUseCase: RepositoryReferencesUseCase {
-	private let repository: any GitRepository
+	private let repository: any GitReferencesRepository
 	private let content: any RepositoryContentUseCase
 
-	public init(repository: any GitRepository, content: any RepositoryContentUseCase) {
+	public init(repository: any GitReferencesRepository, content: any RepositoryContentUseCase) {
 		self.repository = repository
 		self.content = content
 	}

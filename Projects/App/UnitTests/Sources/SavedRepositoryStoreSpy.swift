@@ -53,7 +53,7 @@ final class SavedRepositoryStoreSpy: SavedRepositoryStore {
 				name: repository.name,
 				url: repository.url,
 				position: repository.position,
-				isSelected: repository.id == id
+				isSelected: repository.id == id, isAvailable: repository.isAvailable
 			)
 		}
 	}

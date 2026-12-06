@@ -181,12 +181,7 @@ public struct HistoryView: View {
 	private func scrollToFocusedCommit(using proxy: ScrollViewProxy) async {
 		guard let request = historyViewModel.historyFocusRequest else { return }
 		await Task.yield()
-		guard !Task.isCancelled else { return }
-		guard
-			historyViewModel.displayedCommitGraphItems.contains(where: { $0.id == request.commitID })
-		else {
-			return
-		}
+		guard !Task.isCancelled, historyViewModel.historyFocusRequest == request else { return }
 
 		if request.isAnimated && !reduceMotion {
 			withAnimation(.easeInOut(duration: 0.2)) {

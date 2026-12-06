@@ -2,10 +2,10 @@ import DomainGitInterface
 import Foundation
 
 public struct DefaultRepositoryStashesUseCase: RepositoryStashesUseCase {
-	private let repository: any GitRepository
+	private let repository: any GitStashesRepository
 	private let content: any RepositoryContentUseCase
 
-	public init(repository: any GitRepository, content: any RepositoryContentUseCase) {
+	public init(repository: any GitStashesRepository, content: any RepositoryContentUseCase) {
 		self.repository = repository
 		self.content = content
 	}
@@ -45,19 +45,21 @@ public struct DefaultRepositoryStashesUseCase: RepositoryStashesUseCase {
 		}
 	}
 
-	public func applyStash(_ stash: GitStash, at repositoryURL: URL) async throws
+	public func applyStash(_ stash: GitStash, restoreIndex: Bool = true, at repositoryURL: URL)
+		async throws
 		-> RepositoryStashMutationResult
 	{
 		try await requestMutation(at: repositoryURL) {
-			try await repository.requestApplyStash(stash, at: repositoryURL)
+			try await repository.requestApplyStash(stash, restoreIndex: restoreIndex, at: repositoryURL)
 		}
 	}
 
-	public func popStash(_ stash: GitStash, at repositoryURL: URL) async throws
+	public func popStash(_ stash: GitStash, restoreIndex: Bool = true, at repositoryURL: URL)
+		async throws
 		-> RepositoryStashMutationResult
 	{
 		try await requestMutation(at: repositoryURL) {
-			try await repository.requestPopStash(stash, at: repositoryURL)
+			try await repository.requestPopStash(stash, restoreIndex: restoreIndex, at: repositoryURL)
 		}
 	}
 

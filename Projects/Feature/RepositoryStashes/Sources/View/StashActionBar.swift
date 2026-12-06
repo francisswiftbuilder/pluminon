@@ -20,6 +20,11 @@ struct StashActionBar: View {
 					.disabled(viewModel.selectedStash == nil || viewModel.isLoading)
 				Menu("Stash Options", systemImage: "ellipsis.circle") {
 					Button("Apply and Remove") { viewModel.didRequestPopStash() }
+					Button("Apply Without Staging") { viewModel.didRequestApplyStash(restoreIndex: false) }
+					Button("Apply and Remove Without Staging") {
+						viewModel.didRequestPopStash(restoreIndex: false)
+					}
+					Divider()
 					Button("Delete Stash…", role: .destructive, action: onDelete)
 				}
 				.labelStyle(.iconOnly)

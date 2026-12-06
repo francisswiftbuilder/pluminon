@@ -29,8 +29,7 @@ public enum CommitDiffFileParser {
 			if checksCancellation {
 				try Task.checkCancellation()
 			}
-			guard let path = path(in: section) else { continue }
-			let previousPath = previousPath(in: section, currentPath: path)
+			guard let (path, previousPath) = paths(in: section) else { continue }
 			let lines =
 				if checksCancellation {
 					try DiffParser.parseSourceLinesCancellable(section)
@@ -51,29 +50,81 @@ public enum CommitDiffFileParser {
 		return files
 	}
 
-	private static func previousPath(in section: String, currentPath: String) -> String? {
-		let lines = section.split(separator: "\n", omittingEmptySubsequences: false)
-		if let renamedPath = lines.first(where: { $0.hasPrefix("rename from ") }) {
-			let path = String(renamedPath.dropFirst("rename from ".count))
-			return path == currentPath ? nil : path
+	private static func paths(in section: String) -> (current: String, previous: String?)? {
+		let metadata = section.utf8.split(separator: 0x0A)
+			.lazy.map { String(decoding: $0, as: UTF8.self) }
+			.prefix { !$0.hasPrefix("@@") }
+		func path(after marker: String, removing prefix: String = "") -> String? {
+			guard let line = metadata.first(where: { $0.hasPrefix(marker) }) else { return nil }
+			return decodePath(line.dropFirst(marker.count), removing: prefix)
 		}
-		guard let oldPath = lines.first(where: { $0.hasPrefix("--- a/") }) else { return nil }
-		let path = String(oldPath.dropFirst(6))
-		return path == currentPath ? nil : path
+		let old =
+			path(after: "rename from ") ?? path(after: "copy from ")
+			?? path(after: "--- ", removing: "a/")
+		let new =
+			path(after: "rename to ") ?? path(after: "copy to ")
+			?? path(after: "+++ ", removing: "b/")
+		if let current = new ?? old {
+			return (current, old == current ? nil : old)
+		}
+
+		// Binary and mode-only changes can have no --- or +++ line. Without a rename
+		// or copy header, both names in the diff header must refer to the same path.
+		guard let header = metadata.first(where: { $0.hasPrefix("diff --git ") }) else { return nil }
+		let names = header.dropFirst("diff --git ".count)
+		for position in names.indices where names[position] == " " {
+			if let source = decodePath(names[..<position], removing: "a/"),
+				let destination = decodePath(names[names.index(after: position)...], removing: "b/"),
+				source == destination
+			{
+				return (destination, nil)
+			}
+		}
+		return nil
 	}
 
-	private static func path(in section: String) -> String? {
-		let lines = section.split(separator: "\n", omittingEmptySubsequences: false)
-		if let newPath = lines.first(where: { $0.hasPrefix("+++ b/") }) {
-			return String(newPath.dropFirst(6))
+	private static func decodePath(_ field: Substring, removing prefix: String) -> String? {
+		let field = field.prefix { $0 != "\t" }
+		let path: String
+		if field.hasPrefix("\"") {
+			guard field.hasSuffix("\""), field.count >= 2,
+				let decoded = decodeQuotedPath(field.utf8.dropFirst().dropLast())
+			else { return nil }
+			path = decoded
+		} else {
+			path = String(field)
 		}
-		if let oldPath = lines.first(where: { $0.hasPrefix("--- a/") }) {
-			return String(oldPath.dropFirst(6))
+		guard !path.isEmpty, path.hasPrefix(prefix) else { return nil }
+		return String(path.dropFirst(prefix.count))
+	}
+
+	private static func decodeQuotedPath(_ field: Substring.UTF8View.SubSequence) -> String? {
+		var input = field.makeIterator()
+		var bytes: [UInt8] = []
+		while let byte = input.next() {
+			if byte != UInt8(ascii: "\\") {
+				if byte == UInt8(ascii: "\"") { return nil }
+				bytes.append(byte)
+				continue
+			}
+			guard let escaped = input.next() else { return nil }
+			switch escaped {
+			case UInt8(ascii: "\\"), UInt8(ascii: "\""): bytes.append(escaped)
+			case UInt8(ascii: "a"): bytes.append(0x07)
+			case UInt8(ascii: "b"): bytes.append(0x08)
+			case UInt8(ascii: "t"): bytes.append(0x09)
+			case UInt8(ascii: "n"): bytes.append(0x0A)
+			case UInt8(ascii: "v"): bytes.append(0x0B)
+			case UInt8(ascii: "f"): bytes.append(0x0C)
+			case UInt8(ascii: "r"): bytes.append(0x0D)
+			case 0x30...0x33:
+				guard let second = input.next(), let third = input.next(),
+					(0x30...0x37).contains(second), (0x30...0x37).contains(third)
+				else { return nil }
+				bytes.append((escaped - 0x30) * 64 + (second - 0x30) * 8 + (third - 0x30))
+			default: return nil
+			}
 		}
-		guard let header = lines.first else { return nil }
-		let components = header.split(separator: " ", maxSplits: 3, omittingEmptySubsequences: true)
-		guard components.count == 4 else { return nil }
-		let path = String(components[3])
-		return path.hasPrefix("b/") ? String(path.dropFirst(2)) : path
+		return String(bytes: bytes, encoding: .utf8)
 	}
 }

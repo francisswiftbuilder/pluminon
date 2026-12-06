@@ -6,6 +6,108 @@ import Testing
 
 struct GitOutputParserTests {
 	@Test
+	func aLinkedWorktreeWithANewlineInTheGitDirectoryLoadsItsOperationState() async throws {
+		let parent = try makeTemporaryDirectory()
+		defer { try? FileManager.default.removeItem(at: parent) }
+		let primary = parent.appending(path: "main\nrepo", directoryHint: .isDirectory)
+		let linked = parent.appending(path: "linked", directoryHint: .isDirectory)
+		try FileManager.default.createDirectory(at: primary, withIntermediateDirectories: false)
+		try requestRunGit(["init", "--quiet"], at: primary)
+		try requestRunGit(["commit", "--allow-empty", "-m", "Initial"], at: primary)
+		try requestRunGit(["worktree", "add", "-b", "linked", linked.path], at: primary)
+		#expect(try await LocalGitRepository().requestOperationState(at: linked).isIdle)
+	}
+
+	@Test
+	func markingASubmoduleConflictResolvedPreservesTheCheckoutAndPinsItsCommit() async throws {
+		let url = try makeRepository()
+		defer { try? FileManager.default.removeItem(at: url) }
+		let module = url.appending(path: "module", directoryHint: .isDirectory)
+		try FileManager.default.createDirectory(at: module, withIntermediateDirectories: false)
+		try requestRunGit(["init", "--quiet"], at: module)
+		try commit(contents: "base", message: "Base module", at: module)
+		let topBranch = try currentBranch(at: url)
+		let moduleBranch = try currentBranch(at: module)
+		try requestRunGit(["add", "module"], at: url)
+		try requestRunGit(["commit", "-m", "Add module"], at: url)
+		try requestRunGit(["switch", "-c", "incoming"], at: url)
+		try requestRunGit(["switch", "-c", "incoming"], at: module)
+		try commit(contents: "incoming", message: "Incoming module", at: module)
+		let incoming = try await currentBranchSnapshot(at: module).hash
+		try requestRunGit(["add", "module"], at: url)
+		try requestRunGit(["commit", "-m", "Use incoming module"], at: url)
+		try requestRunGit(["switch", topBranch], at: url)
+		try requestRunGit(["switch", moduleBranch], at: module)
+		try commit(contents: "current", message: "Current module", at: module)
+		try requestRunGit(["add", "module"], at: url)
+		try requestRunGit(["commit", "-m", "Use current module"], at: url)
+		let repository = LocalGitRepository()
+		try await repository.requestMergeBranch(
+			named: "incoming", expecting: currentBranchSnapshot(at: url), at: url)
+		let conflict = try #require(try await repository.requestOperationState(at: url).conflicts.first)
+		let previous = try await repository.requestConflictContent(for: conflict, at: url)
+		#expect(previous.isSubmodule)
+		await #expect(throws: GitRepositoryError.self) {
+			try await repository.requestResolveConflict(
+				conflict, using: .theirs, expecting: previous, at: url)
+		}
+		try requestRunGit(["switch", "--detach", incoming], at: module)
+		await #expect(throws: GitRepositoryError.self) {
+			try await repository.requestMarkConflictResolved(conflict, expecting: previous, at: url)
+		}
+		let chosen = try await repository.requestConflictContent(for: conflict, at: url)
+		try await repository.requestMarkConflictResolved(conflict, expecting: chosen, at: url)
+		#expect(try await repository.requestOperationState(at: url).conflicts.isEmpty)
+		#expect(try requestGitOutput(["rev-parse", ":module"], at: url) == incoming + "\n")
+		#expect(
+			try String(contentsOf: module.appending(path: "tracked.txt"), encoding: .utf8) == "incoming")
+	}
+
+	@Test
+	func theAmendTransactionRejectsAnExternalSwitchToTheSameHead() async throws {
+		let url = try makeRepository()
+		defer { try? FileManager.default.removeItem(at: url) }
+		let expected = try await currentBranchSnapshot(at: url)
+		try requestRunGit(["branch", "same-head"], at: url)
+		let wrapper = url.appending(path: ".git/switch-before-amend")
+		try #"""
+		#!/bin/sh
+		repository="$(/usr/bin/dirname "$0")/.."
+		for argument; do
+		  if [ "$argument" = "--amend" ]; then
+		    git -C "$repository" switch same-head >&2 || exit 31
+		    break
+		  fi
+		done
+		exec git "$@"
+		"""#.write(to: wrapper, atomically: true, encoding: .utf8)
+		try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: wrapper.path)
+		let repository = makeBundledGitRepository(executableURL: wrapper)
+
+		do {
+			try await repository.requestCommit(
+				subject: "Must not apply", body: "", amending: expected, at: url)
+			Issue.record("The amend must not update the other branch")
+		} catch GitRepositoryError.commandFailed(let message) {
+			#expect(message.contains("Review the last commit"))
+		}
+		let actual = try await currentBranchSnapshot(at: url)
+		#expect(actual.name == "same-head")
+		#expect(actual.hash == expected.hash)
+	}
+
+	@Test(arguments: ["repo ", "repo\n"])
+	func repositoryRootPreservesTheLastCharacter(name: String) async throws {
+		let parent = try makeTemporaryDirectory()
+		defer { try? FileManager.default.removeItem(at: parent) }
+		let root = parent.appending(path: name, directoryHint: .isDirectory)
+		try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+		try requestRunGit(["init", "--quiet"], at: root)
+		let actual = try await LocalGitRepository().requestRepositoryRoot(at: root)
+		#expect(actual.resolvingSymlinksInPath() == root.resolvingSymlinksInPath())
+	}
+
+	@Test
 	func testCloneRepositoryCreatesRepositoryInSelectedDirectory() async throws {
 		let sourceRepositoryURL = try makeRepository()
 		let destinationDirectoryURL = FileManager.default.temporaryDirectory
@@ -514,14 +616,15 @@ struct GitOutputParserTests {
 		#expect(!(remainingChange.hasWorkingTreeChange))
 	}
 
-	@Test
-	func testApplyDiffLineStagesOnlySelectedReplacement() async throws {
-		let repositoryURL = try makeLineRepository()
+	@Test(arguments: ["\n", "\r\n"])
+	func testApplyDiffLineStagesOnlySelectedReplacement(lineEnding: String) async throws {
+		let repositoryURL = try makeLineRepository(lineEnding: lineEnding)
 		defer {
 			try? FileManager.default.removeItem(at: repositoryURL)
 		}
 		let fileURL = repositoryURL.appending(path: "tracked.txt")
-		try Data("one\nTWO\nthree\nFOUR\n".utf8).write(to: fileURL)
+		try Data(["one", "TWO", "three", "FOUR", ""].joined(separator: lineEnding).utf8).write(
+			to: fileURL)
 
 		let repository = LocalGitRepository()
 		let changes = try await repository.requestWorkingTreeChanges(at: repositoryURL)
@@ -541,7 +644,7 @@ struct GitOutputParserTests {
 			["diff", "--no-color", "--", "tracked.txt"],
 			at: repositoryURL
 		)
-		#expect(indexContents == "one\nTWO\nthree\nfour\n")
+		#expect(indexContents == ["one", "TWO", "three", "four", ""].joined(separator: lineEnding))
 		#expect(!(workingTreeDiff.contains("-two")))
 		#expect(!(workingTreeDiff.contains("+TWO")))
 		#expect(workingTreeDiff.contains("-four"))
@@ -615,18 +718,43 @@ struct GitOutputParserTests {
 			try? FileManager.default.removeItem(at: repositoryURL)
 		}
 
-		try await LocalGitRepository().requestCommit(
+		let repository = makeBundledGitRepository()
+		let branch = try #require(
+			try await repository.requestBranches(at: repositoryURL).first(where: \.isCurrent))
+		try await repository.requestCommit(
 			subject: "Updated commit",
 			body: "Explain the change.\n\nInclude verification details.",
-			amend: true,
+			amending: branch,
 			at: repositoryURL
 		)
 
-		let commits = try await LocalGitRepository().requestCommitHistory(at: repositoryURL)
+		let commits = try await repository.requestCommitHistory(at: repositoryURL)
 		let commitCount = try requestGitOutput(["rev-list", "--count", "HEAD"], at: repositoryURL)
 		#expect(commits.first?.subject == "Updated commit")
 		#expect(commits.first?.body == "Explain the change.\n\nInclude verification details.")
 		#expect(commitCount == "1\n")
+	}
+
+	@Test(arguments: [false, true])
+	func amendRejectsADifferentBranchOrHead(changeBranch: Bool) async throws {
+		let url = try makeRepository()
+		defer { try? FileManager.default.removeItem(at: url) }
+		let repository = makeBundledGitRepository()
+		let expected = try await currentBranchSnapshot(at: url)
+		if changeBranch {
+			try requestRunGit(["switch", "-c", "different-branch"], at: url)
+		} else {
+			try commit(contents: "new HEAD", message: "External change", at: url)
+		}
+		let actual = try await currentBranchSnapshot(at: url)
+		await #expect(throws: GitRepositoryError.self) {
+			try await repository.requestCommit(
+				subject: "Old draft", body: "", amending: expected, at: url)
+		}
+		await #expect(throws: GitRepositoryError.self) {
+			try await repository.requestAmendWithoutEditingMessage(expecting: expected, at: url)
+		}
+		#expect(try await currentBranchSnapshot(at: url) == actual)
 	}
 
 	@Test
@@ -1231,6 +1359,60 @@ struct GitOutputParserTests {
 		#expect(contents == "incoming")
 	}
 
+	@Test(arguments: [false, true])
+	func binaryConflictResolutionWorksBeyondThePreviewLimit(markResolved: Bool) async throws {
+		let url = try makeRepository()
+		defer { try? FileManager.default.removeItem(at: url) }
+		let file = url.appending(path: "tracked.txt")
+		let branch = try currentBranch(at: url)
+		var bytes = Data(repeating: 0, count: 10 * 1_024 * 1_024 + 1)
+		try bytes.write(to: file)
+		try requestRunGit(["commit", "-a", "-m", "Binary base"], at: url)
+		try requestRunGit(["switch", "-c", "binary-incoming"], at: url)
+		bytes[0] = 1
+		try bytes.write(to: file)
+		try requestRunGit(["commit", "-a", "-m", "Incoming binary"], at: url)
+		let incomingBlob = try requestGitOutput(["rev-parse", "HEAD:tracked.txt"], at: url)
+		try requestRunGit(["switch", branch], at: url)
+		bytes[0] = 2
+		try bytes.write(to: file)
+		try requestRunGit(["commit", "-a", "-m", "Current binary"], at: url)
+		let repository = LocalGitRepository(
+			runner: GitProcessRunner(),
+			archiveDiscardedFiles: { url in
+				try FileManager.default.removeItem(at: url)
+			})
+		try await repository.requestMergeBranch(
+			named: "binary-incoming", expecting: currentBranchSnapshot(at: url), at: url)
+		let conflict = try #require(try await repository.requestOperationState(at: url).conflicts.first)
+		let preview = try await repository.requestConflictContent(for: conflict, at: url)
+		#expect(preview.isPreviewLimited)
+		#expect(preview.largeWorkingTreeDigest != nil)
+
+		if markResolved {
+			bytes[0] = 1
+			try bytes.write(to: file)
+			let resolved = try await repository.requestConflictContent(for: conflict, at: url)
+			await #expect(throws: GitRepositoryError.self) {
+				try await repository.requestMarkConflictResolved(conflict, expecting: preview, at: url)
+			}
+			try await repository.requestMarkConflictResolved(conflict, expecting: resolved, at: url)
+		} else {
+			bytes[0] = 3
+			try bytes.write(to: file)
+			await #expect(throws: GitRepositoryError.self) {
+				try await repository.requestResolveConflict(
+					conflict, using: .theirs, expecting: preview, at: url)
+			}
+			let refreshed = try await repository.requestConflictContent(for: conflict, at: url)
+			try await repository.requestResolveConflict(
+				conflict, using: .theirs, expecting: refreshed, at: url)
+		}
+		#expect(try await repository.requestOperationState(at: url).conflicts.isEmpty)
+		#expect(try requestGitOutput(["rev-parse", ":tracked.txt"], at: url) == incomingBlob)
+		#expect(try Data(contentsOf: file).first == 1)
+	}
+
 	@Test
 	func testRebaseConflictCanBeAborted() async throws {
 		let repositoryURL = try makeRepository()
@@ -1344,6 +1526,54 @@ struct GitOutputParserTests {
 	}
 
 	@Test
+	func anEmptyCherryPickReportsHowToRecover() async throws {
+		let url = try makeRepository()
+		defer { try? FileManager.default.removeItem(at: url) }
+		let branch = try currentBranch(at: url)
+		try requestRunGit(["switch", "-c", "incoming"], at: url)
+		try commit(contents: "incoming", message: "Incoming", at: url)
+		let incoming = try await currentBranchSnapshot(at: url).hash
+		try requestRunGit(["switch", branch], at: url)
+		try commit(contents: "current", message: "Current", at: url)
+		let repository = LocalGitRepository()
+		try await repository.requestCherryPick(commitHash: incoming, mainline: nil, at: url)
+		try requestRunGit(["checkout", "--ours", "--", "tracked.txt"], at: url)
+		let conflict = try #require(try await repository.requestOperationState(at: url).conflicts.first)
+		let resolution = try await repository.requestConflictContent(for: conflict, at: url)
+		try await repository.requestMarkConflictResolved(conflict, expecting: resolution, at: url)
+
+		do {
+			try await repository.requestPerformOperationAction(.continue, for: .cherryPick, at: url)
+			Issue.record("An empty cherry-pick should report Git’s recovery instruction")
+		} catch GitRepositoryError.commandFailed(let message) {
+			#expect(message.contains("--skip"))
+		}
+		try await repository.requestPerformOperationAction(.skip, for: .cherryPick, at: url)
+		#expect(try await repository.requestOperationState(at: url).isIdle)
+	}
+
+	@Test
+	func anInterruptedMailboxPatchUsesItsOwnRecoveryCommand() async throws {
+		let url = try makeRepository()
+		defer { try? FileManager.default.removeItem(at: url) }
+		let branch = try currentBranch(at: url)
+		try requestRunGit(["switch", "-c", "incoming"], at: url)
+		try commit(contents: "incoming", message: "Incoming", at: url)
+		let patch = try requestGitOutput(["format-patch", "-1", "--stdout"], at: url)
+		let patchURL = url.appending(path: ".git/incoming.patch")
+		try Data(patch.utf8).write(to: patchURL)
+		try requestRunGit(["switch", branch], at: url)
+		try commit(contents: "current", message: "Current", at: url)
+		await #expect(throws: GitRepositoryError.self) {
+			_ = try await GitProcessRunner().requestRun(arguments: ["am", "-3", patchURL.path], at: url)
+		}
+		let repository = LocalGitRepository()
+		#expect(try await repository.requestOperationState(at: url).operation?.kind == .applyMailbox)
+		try await repository.requestPerformOperationAction(.abort, for: .applyMailbox, at: url)
+		#expect(try await repository.requestOperationState(at: url).isIdle)
+	}
+
+	@Test
 	func testStashPreviewAndIncludeUntrackedOption() async throws {
 		let repositoryURL = try makeRepository()
 		defer { try? FileManager.default.removeItem(at: repositoryURL) }
@@ -1439,7 +1669,7 @@ struct GitOutputParserTests {
 			["commit", "--quiet", "--author", "Author Name <author@example.com>", "-m", "Metadata"],
 			at: repositoryURL
 		)
-		let repository = LocalGitRepository()
+		let repository = makeBundledGitRepository()
 		var commits = try await repository.requestCommitHistory(at: repositoryURL)
 		let commit = try #require(commits.first)
 		#expect(commit.author == "Author Name")
@@ -1450,19 +1680,22 @@ struct GitOutputParserTests {
 
 		try Data("amended".utf8).write(to: repositoryURL.appending(path: "metadata.txt"))
 		try requestRunGit(["add", "metadata.txt"], at: repositoryURL)
-		try await repository.requestAmendWithoutEditingMessage(at: repositoryURL)
+		let branch = try #require(
+			try await repository.requestBranches(at: repositoryURL).first(where: \.isCurrent))
+		try await repository.requestAmendWithoutEditingMessage(expecting: branch, at: repositoryURL)
 		commits = try await repository.requestCommitHistory(at: repositoryURL)
 		let amended = try #require(commits.first)
 		#expect(amended.subject == "Metadata")
 		#expect(try requestGitOutput(["rev-list", "--count", "HEAD"], at: repositoryURL) == "2\n")
 	}
 
-	@Test
-	func testApplyDiffHunkStagesAndDiscardsSelectedHunks() async throws {
+	@Test(arguments: ["\n", "\r\n"])
+	func testApplyDiffHunkStagesAndDiscardsSelectedHunks(lineEnding: String) async throws {
 		let repositoryURL = try makeRepository()
 		defer { try? FileManager.default.removeItem(at: repositoryURL) }
 		let originalLines = (1...16).map { "line \($0)" }
-		try Data((originalLines.joined(separator: "\n") + "\n").utf8).write(
+		try requestRunGit(["config", "core.autocrlf", "false"], at: repositoryURL)
+		try Data((originalLines.joined(separator: lineEnding) + lineEnding).utf8).write(
 			to: repositoryURL.appending(path: "tracked.txt")
 		)
 		try requestRunGit(["add", "tracked.txt"], at: repositoryURL)
@@ -1470,7 +1703,7 @@ struct GitOutputParserTests {
 		var changedLines = originalLines
 		changedLines[1] = "line TWO"
 		changedLines[13] = "line FOURTEEN"
-		try Data((changedLines.joined(separator: "\n") + "\n").utf8).write(
+		try Data((changedLines.joined(separator: lineEnding) + lineEnding).utf8).write(
 			to: repositoryURL.appending(path: "tracked.txt")
 		)
 
@@ -1733,6 +1966,16 @@ struct GitOutputParserTests {
 		#expect(fullyResolved == "one-current\nmiddle\ntwo-incoming")
 	}
 
+	private func makeBundledGitRepository(executableURL: URL? = nil) -> LocalGitRepository {
+		let runtimeURL = URL(filePath: #filePath).deletingLastPathComponent()
+			.appending(path: "../../../../../.build/bundled-git/runtime", directoryHint: .isDirectory)
+			.standardizedFileURL
+		return LocalGitRepository(
+			configuration: .init(
+				executableURL: executableURL ?? runtimeURL.appending(path: "bin/git"),
+				runtimeURL: runtimeURL))
+	}
+
 	private func makeRepository() throws -> URL {
 		let repositoryURL = FileManager.default.temporaryDirectory
 			.appending(path: "PluminonDiscardTests-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -1777,9 +2020,10 @@ struct GitOutputParserTests {
 		try requestRunGit(["commit", "--quiet", "-m", message], at: repositoryURL)
 	}
 
-	private func makeLineRepository() throws -> URL {
+	private func makeLineRepository(lineEnding: String = "\n") throws -> URL {
 		let repositoryURL = try makeRepository()
-		try Data("one\ntwo\nthree\nfour\n".utf8).write(
+		try requestRunGit(["config", "core.autocrlf", "false"], at: repositoryURL)
+		try Data(["one", "two", "three", "four", ""].joined(separator: lineEnding).utf8).write(
 			to: repositoryURL.appending(path: "tracked.txt")
 		)
 		try requestRunGit(["add", "tracked.txt"], at: repositoryURL)

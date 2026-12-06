@@ -29,6 +29,30 @@ struct WorkspaceViewModelTests {
 	}
 
 	@Test
+	func initialLoadFailureRemainsVisibleUntilRetrySucceeds() async throws {
+		let message = "Repository volume is unavailable"
+		let errors = GitRepositoryStub.ResponseSequence<GitRepositoryError?>([
+			.commandFailed(message), nil,
+		])
+		let change = WorkingTreeChange(
+			path: "README.md", previousPath: nil, indexState: .unchanged, workingTreeState: .modified)
+		let workspace = makeRepositoryWorkspace(
+			repository: GitRepositoryStub(changes: [change], workingTreeErrors: errors))
+		defer { workspace.viewModel.onDisappear() }
+		workspace.viewModel.didChooseRepository(URL(fileURLWithPath: "/tmp/Retry"))
+		try await waitUntil { !workspace.viewModel.isLoading }
+
+		#expect(workspace.viewModel.initialLoadError == message)
+		#expect(workspace.viewModel.alertMessage == nil)
+
+		workspace.viewModel.didRequestRefresh()
+		#expect(workspace.viewModel.isLoadingContent)
+		try await waitUntil { !workspace.viewModel.isLoading }
+		#expect(workspace.viewModel.initialLoadError == nil)
+		#expect(workspace.changesViewModel.changes == [change])
+	}
+
+	@Test
 	func testRepositoryMonitorDoesNotRetainWorkspaceViewModel() async throws {
 		let repositoryURL = FileManager.default.temporaryDirectory.appending(
 			path: "PluminonMonitorLifetime-\(UUID().uuidString)",
@@ -355,6 +379,59 @@ struct WorkspaceViewModelTests {
 	}
 
 	@Test
+	func viewingConflictsSelectsChangesAndLetsHistoryReopen() async throws {
+		let repository = SavedRepository(
+			id: UUID(), name: "Conflicted Repository", url: URL(fileURLWithPath: "/tmp/Conflict"),
+			position: 0, isSelected: true)
+		let conflict = GitConflict(
+			path: "Conflict.swift", kind: .bothModified, hasBase: true, hasOurs: true, hasTheirs: true)
+		let tabs = makeRepositoryTabsViewModel(
+			repository: GitRepositoryStub(
+				operationState: .init(
+					head: .attached, operation: .init(kind: .cherryPick), conflicts: [conflict])),
+			savedRepositoryStore: SavedRepositoryStoreSpy(repositories: [repository]))
+		tabs.didPrepareTab(repository.id)
+		let workspace = try #require(tabs.tab(id: repository.id)?.workspace)
+		let navigation = workspace.viewModel.navigation
+		let history = RepositorySidebarSelection.section(.history)
+		navigation.selectSidebarItem(history)
+		let controller = NSHostingController(
+			rootView: RepositoryTabsView(
+				viewModel: tabs, accountViewModel: GitAccountViewModel(),
+				windowViewModel: RepositoryWindowViewModel(),
+				repositoryID: .constant(repository.id)))
+		let window = NSWindow(
+			contentRect: NSRect(x: 0, y: 0, width: 1_100, height: 680), styleMask: [.titled],
+			backing: .buffered, defer: false)
+		window.isReleasedWhenClosed = false
+		window.contentViewController = controller
+		controller.viewWillAppear()
+		controller.viewDidAppear()
+		window.makeKeyAndOrderFront(nil)
+		defer {
+			controller.viewWillDisappear()
+			controller.viewDidDisappear()
+			window.close()
+			workspace.onDisappear()
+		}
+		try await waitUntil { workspace.operationViewModel.operationState.hasConflicts }
+
+		navigation.requestSidebarSelection(.section(.tree))
+		workspace.operationViewModel.didViewConflicts()
+
+		try await waitUntil {
+			workspace.changesViewModel.selectedChangeIDs == [.conflict(conflict.path)]
+		}
+		#expect(navigation.sidebarSelection == .section(.changes))
+		#expect(navigation.selectedSection == .changes)
+
+		navigation.requestSidebarSelection(history)
+
+		try await waitUntil { navigation.selectedSection == .history }
+		#expect(navigation.sidebarSelection == history)
+	}
+
+	@Test
 	func testConflictsAreExcludedFromStagedAndUnstagedSections() async throws {
 		let change = WorkingTreeChange(
 			path: "Sources/Conflict.swift",
@@ -597,18 +674,36 @@ struct WorkspaceViewModelTests {
 			isCurrent: false
 		)
 		let workspace = makeRepositoryWorkspace(
-			repository: GitRepositoryStub(commits: commits)
+			repository: GitRepositoryStub(commits: commits, branches: [branch])
 		)
 
 		workspace.viewModel.didChooseRepository(URL(fileURLWithPath: "/tmp/Pluminon"))
 		try await waitUntil { workspace.historyViewModel.commitGraphItems.count == commits.count }
 
-		workspace.historyViewModel.didOpenBranch(branch)
+		let navigation = workspace.viewModel.navigation
+		navigation.selectSidebarItem(.branch(id: branch.id))
 		try await waitUntil { workspace.historyViewModel.selectedCommitID == "commit-7" }
 
-		#expect(workspace.viewModel.selectedSection == .history)
+		#expect(navigation.selectedSection == .history)
+		#expect(navigation.sidebarSelection == .branch(id: branch.id))
 		#expect(workspace.referencesViewModel.selectedBranchID == branch.id)
 		#expect(workspace.historyViewModel.historyFocusRequest?.commitID == "commit-7")
+	}
+
+	@Test
+	func branchOutsideLoadedHistoryKeepsCurrentDestination() async throws {
+		let branch = GitBranch(name: "archive", shortHash: "old-tip", upstream: nil, isCurrent: false)
+		let workspace = makeRepositoryWorkspace(repository: GitRepositoryStub(branches: [branch]))
+		workspace.viewModel.didChooseRepository(URL(fileURLWithPath: "/tmp/Pluminon"))
+		try await waitUntil { workspace.referencesViewModel.branches == [branch] }
+
+		let navigation = workspace.viewModel.navigation
+		navigation.selectSidebarItem(.section(.tree))
+		navigation.selectSidebarItem(.branch(id: branch.id))
+
+		#expect(navigation.sidebarSelection == .section(.tree))
+		#expect(navigation.selectedSection == .tree)
+		#expect(workspace.viewModel.alertMessage?.contains(branch.name) == true)
 	}
 
 	@Test
@@ -643,9 +738,10 @@ struct WorkspaceViewModelTests {
 		workspace.viewModel.didChooseRepository(URL(fileURLWithPath: "/tmp/Pluminon"))
 		try await waitUntil { workspace.historyViewModel.commitGraphItems.count == 1 }
 
-		workspace.historyViewModel.didOpenRemoteBranch(branch)
+		let navigation = workspace.viewModel.navigation
+		navigation.selectSidebarItem(.remoteBranch(id: branch.id))
 
-		#expect(workspace.viewModel.selectedSection == .history)
+		#expect(navigation.selectedSection == .history)
 		#expect(workspace.remotesViewModel.selectedRemoteID == remote.id)
 		#expect(workspace.historyViewModel.historyFocusRequest?.commitID == commit.id)
 	}
@@ -679,12 +775,17 @@ struct WorkspaceViewModelTests {
 		workspace.viewModel.didChooseRepository(URL(fileURLWithPath: "/tmp/Pluminon"))
 		try await waitUntil { workspace.historyViewModel.commitGraphItems.count == commits.count }
 
-		workspace.historyViewModel.didOpenTag(tag)
+		let navigation = workspace.viewModel.navigation
+		navigation.selectSidebarItem(.tag(id: tag.id))
 		try await waitUntil { workspace.historyViewModel.selectedCommitID == tag.targetHash }
 
 		#expect(workspace.historyViewModel.commitGraphItems.count == commits.count)
-		#expect(workspace.viewModel.selectedSection == .history)
+		#expect(navigation.selectedSection == .history)
 		#expect(workspace.historyViewModel.historyFocusRequest?.commitID == tag.targetHash)
+
+		navigation.didDeleteTag(id: tag.id)
+		#expect(navigation.sidebarSelection == nil)
+		#expect(navigation.selectedSection == .history)
 	}
 
 	@Test
@@ -731,24 +832,18 @@ struct WorkspaceViewModelTests {
 	}
 
 	@Test
-	func testViewModelOwnsSidebarTreeAndNewBranchPresentationState() async {
+	func testSidebarTreeAndNewBranchKeepIndependentPresentationState() {
 		let workspace = makeRepositoryWorkspace()
-		let repositoryID = UUID()
-		let branchesGroup = RepositorySidebarGroup(
-			repositoryID: repositoryID,
-			kind: .branches
-		)
+		let navigation = workspace.viewModel.navigation
 
-		workspace.viewModel.didPrepareSidebar(repositoryID: repositoryID)
+		#expect(navigation.expandedGroups.contains(.branches))
 
-		#expect(workspace.viewModel.expandedSidebarGroups.contains(branchesGroup))
-
-		workspace.viewModel.setSidebarGroup(branchesGroup, isExpanded: false)
+		navigation.setSidebarGroup(.branches, isExpanded: false)
 		workspace.treeViewModel.setTreeNode("Sources", isExpanded: true)
 		workspace.referencesViewModel.didPresentNewBranch()
 		workspace.referencesViewModel.newBranchName = "feature/view-model-state"
 
-		#expect(!(workspace.viewModel.expandedSidebarGroups.contains(branchesGroup)))
+		#expect(!navigation.expandedGroups.contains(.branches))
 		#expect(workspace.treeViewModel.expandedTreeNodeIDs.contains("Sources"))
 		#expect(workspace.referencesViewModel.isPresentingNewBranch)
 		#expect(workspace.referencesViewModel.newBranchName == "feature/view-model-state")
@@ -760,16 +855,14 @@ struct WorkspaceViewModelTests {
 	}
 
 	@Test
-	func preparingTheSidebarAgainPreservesCollapsedSectionsAndSelection() {
+	func disappearingWorkspacePreservesCollapsedSectionsAndSelection() {
 		let workspace = makeRepositoryWorkspace()
-		let repositoryID = UUID()
-		let group = RepositorySidebarGroup(repositoryID: repositoryID, kind: .branches)
-		workspace.viewModel.didPrepareSidebar(repositoryID: repositoryID)
-		workspace.viewModel.setSidebarGroup(group, isExpanded: false)
-		workspace.viewModel.didSelectSection(.history)
-		workspace.viewModel.didPrepareSidebar(repositoryID: repositoryID)
-		#expect(!workspace.viewModel.expandedSidebarGroups.contains(group))
-		#expect(workspace.viewModel.selectedSection == .history)
+		let navigation = workspace.viewModel.navigation
+		navigation.setSidebarGroup(.branches, isExpanded: false)
+		navigation.selectSidebarItem(.section(.history))
+		workspace.viewModel.onDisappear()
+		#expect(!navigation.expandedGroups.contains(.branches))
+		#expect(navigation.selectedSection == .history)
 	}
 
 	@Test
