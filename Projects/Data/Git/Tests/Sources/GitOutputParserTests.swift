@@ -72,16 +72,17 @@ struct GitOutputParserTests {
 		let wrapper = url.appending(path: ".git/switch-before-amend")
 		try #"""
 		#!/bin/sh
+		repository="$(/usr/bin/dirname "$0")/.."
 		for argument; do
 		  if [ "$argument" = "--amend" ]; then
-		    /usr/bin/git -C "\#(url.path)" switch same-head >&2 || exit 31
+		    git -C "$repository" switch same-head >&2 || exit 31
 		    break
 		  fi
 		done
-		exec /usr/bin/git "$@"
+		exec git "$@"
 		"""#.write(to: wrapper, atomically: true, encoding: .utf8)
 		try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: wrapper.path)
-		let repository = LocalGitRepository(configuration: .init(executableURL: wrapper))
+		let repository = makeBundledGitRepository(executableURL: wrapper)
 
 		do {
 			try await repository.requestCommit(
@@ -717,7 +718,7 @@ struct GitOutputParserTests {
 			try? FileManager.default.removeItem(at: repositoryURL)
 		}
 
-		let repository = LocalGitRepository()
+		let repository = makeBundledGitRepository()
 		let branch = try #require(
 			try await repository.requestBranches(at: repositoryURL).first(where: \.isCurrent))
 		try await repository.requestCommit(
@@ -727,7 +728,7 @@ struct GitOutputParserTests {
 			at: repositoryURL
 		)
 
-		let commits = try await LocalGitRepository().requestCommitHistory(at: repositoryURL)
+		let commits = try await repository.requestCommitHistory(at: repositoryURL)
 		let commitCount = try requestGitOutput(["rev-list", "--count", "HEAD"], at: repositoryURL)
 		#expect(commits.first?.subject == "Updated commit")
 		#expect(commits.first?.body == "Explain the change.\n\nInclude verification details.")
@@ -738,7 +739,7 @@ struct GitOutputParserTests {
 	func amendRejectsADifferentBranchOrHead(changeBranch: Bool) async throws {
 		let url = try makeRepository()
 		defer { try? FileManager.default.removeItem(at: url) }
-		let repository = LocalGitRepository()
+		let repository = makeBundledGitRepository()
 		let expected = try await currentBranchSnapshot(at: url)
 		if changeBranch {
 			try requestRunGit(["switch", "-c", "different-branch"], at: url)
@@ -1668,7 +1669,7 @@ struct GitOutputParserTests {
 			["commit", "--quiet", "--author", "Author Name <author@example.com>", "-m", "Metadata"],
 			at: repositoryURL
 		)
-		let repository = LocalGitRepository()
+		let repository = makeBundledGitRepository()
 		var commits = try await repository.requestCommitHistory(at: repositoryURL)
 		let commit = try #require(commits.first)
 		#expect(commit.author == "Author Name")
@@ -1963,6 +1964,16 @@ struct GitOutputParserTests {
 		#expect(GitConflictMarkerParser.parse(lastFirst).count == 1)
 		let fullyResolved = try GitConflictMarkerParser.resolve(0, using: .current, in: lastFirst)
 		#expect(fullyResolved == "one-current\nmiddle\ntwo-incoming")
+	}
+
+	private func makeBundledGitRepository(executableURL: URL? = nil) -> LocalGitRepository {
+		let runtimeURL = URL(filePath: #filePath).deletingLastPathComponent()
+			.appending(path: "../../../../../.build/bundled-git/runtime", directoryHint: .isDirectory)
+			.standardizedFileURL
+		return LocalGitRepository(
+			configuration: .init(
+				executableURL: executableURL ?? runtimeURL.appending(path: "bin/git"),
+				runtimeURL: runtimeURL))
 	}
 
 	private func makeRepository() throws -> URL {

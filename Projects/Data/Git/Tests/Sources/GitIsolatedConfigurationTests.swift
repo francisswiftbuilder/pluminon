@@ -378,9 +378,16 @@ struct GitIsolatedConfigurationTests {
 	func testMissingGitLFSRejectsStagingInsteadOfStoringABinaryBlob() async throws {
 		let repositoryURL = try makeTemporaryRepository()
 		defer { try? FileManager.default.removeItem(at: repositoryURL) }
+		let runtimeURL = repositoryURL.appending(path: "runtime", directoryHint: .isDirectory)
+		let runtimeBin = runtimeURL.appending(path: "bin", directoryHint: .isDirectory)
+		try FileManager.default.createDirectory(at: runtimeBin, withIntermediateDirectories: true)
+		let fallback = runtimeBin.appending(path: "git-lfs")
+		try "#!/bin/sh\n: > lfs-fallback-was-called\nexit 23\n".write(
+			to: fallback, atomically: true, encoding: .utf8)
+		try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: fallback.path)
 		let runner = GitProcessRunner(
 			configuration: GitProcessConfiguration(
-				runtimeURL: repositoryURL.appending(path: "runtime"),
+				runtimeURL: runtimeURL,
 				globalConfigurationURL: repositoryURL.appending(path: ".git/app.config")),
 			credentialStore: GitCredentialPersistingStub(), lfsExecutableURLs: [])
 		try "*.bin filter=lfs -text\n".write(
@@ -396,6 +403,9 @@ struct GitIsolatedConfigurationTests {
 		let index = try await runner.requestRun(
 			arguments: ["ls-files", "asset.bin"], at: repositoryURL)
 		#expect(index.standardOutput.isEmpty)
+		#expect(
+			!FileManager.default.fileExists(
+				atPath: repositoryURL.appending(path: "lfs-fallback-was-called").path))
 	}
 
 	@Test(
