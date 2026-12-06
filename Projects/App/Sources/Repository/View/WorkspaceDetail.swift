@@ -66,6 +66,7 @@ struct WorkspaceDetail: View {
 	}
 
 	var body: some View {
+		let selectedSection = viewModel.navigation.selectedSection
 		Group {
 			if viewModel.repositoryURL == nil {
 				EmptyStateView(
@@ -84,7 +85,7 @@ struct WorkspaceDetail: View {
 						.buttonStyle(.borderedProminent)
 				}
 			} else {
-				switch viewModel.selectedSection ?? .changes {
+				switch selectedSection {
 				case .changes:
 					ChangesView(
 						diffSearchViewModel: changesDiffSearchViewModel,
@@ -131,7 +132,7 @@ struct WorkspaceDetail: View {
 		}
 		.safeAreaInset(edge: .top, spacing: 0) {
 			VStack(spacing: 0) {
-				if viewModel.selectedSection == .history || viewModel.selectedSection == .branches,
+				if selectedSection == .history || selectedSection == .branches,
 					!viewModel.historyWarnings.isEmpty
 				{
 					Label("Some history or tags could not be loaded", systemImage: "exclamationmark.triangle")

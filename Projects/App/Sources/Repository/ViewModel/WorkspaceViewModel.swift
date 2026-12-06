@@ -14,8 +14,6 @@ final class WorkspaceViewModel {
 		let resetContent: @MainActor () -> Void
 		let distributeSnapshot: @MainActor (RepositorySnapshot, URL?, Bool) -> Void
 		let refreshDiffPresentation: @MainActor () -> Void
-		let focusConflict: @MainActor (GitConflict) async -> Void
-		let activateSidebarSelection: @MainActor (RepositorySidebarSelection) -> Void
 	}
 
 	struct Dependencies {
@@ -36,8 +34,7 @@ final class WorkspaceViewModel {
 		}
 	}
 
-	private(set) var selectedSection: WorkspaceSection? = .changes
-	var expandedSidebarGroups: Set<RepositorySidebarGroup> = []
+	let navigation: WorkspaceNavigation
 	private(set) var repositoryURL: URL?
 	private(set) var isLoading = false
 	private(set) var isLoadingContent: Bool
@@ -51,7 +48,6 @@ final class WorkspaceViewModel {
 	private var monitoredRepositoryURL: URL?
 	private var monitoredGitDirectoryPaths: [String] = []
 	@ObservationIgnored private var automaticRefreshTask: Task<Void, Never>?
-	@ObservationIgnored private var conflictFocusTask: Task<Void, Never>?
 	private var contentLoadID: UUID?
 	private var snapshotRevision = 0
 	private var latestSnapshot: RepositorySnapshot?
@@ -60,15 +56,16 @@ final class WorkspaceViewModel {
 	private var automaticRefreshRequestID: UUID?
 	private var isVisible = false
 	private var isSceneActive = false
-	private var preparedSidebarRepositoryID: RepositoryTab.ID?
 
 	init(
 		dependencies: Dependencies,
 		actions: Actions,
+		navigation: WorkspaceNavigation = WorkspaceNavigation(),
 		repositoryURL: URL? = nil
 	) {
 		self.dependencies = dependencies
 		self.actions = actions
+		self.navigation = navigation
 		self.repositoryURL = repositoryURL
 		isLoadingContent = repositoryURL != nil
 	}
@@ -81,7 +78,6 @@ final class WorkspaceViewModel {
 		refreshTask?.cancel()
 		repositoryMonitorTask?.cancel()
 		automaticRefreshTask?.cancel()
-		conflictFocusTask?.cancel()
 	}
 
 	var repositoryName: String {
@@ -100,49 +96,6 @@ final class WorkspaceViewModel {
 		latestSnapshot != nil
 	}
 
-	func didSelectSection(_ section: WorkspaceSection) {
-		selectedSection = section
-	}
-
-	func didActivateSidebarSelection(_ selection: RepositorySidebarSelection) {
-		switch selection {
-		case .section(_, let section):
-			selectedSection = section
-		case .branch, .remoteBranch, .tag:
-			break
-		case .remote:
-			selectedSection = .remotes
-		case .stash:
-			selectedSection = .stashes
-		}
-		actions.activateSidebarSelection(selection)
-	}
-
-	func didPrepareSidebar(repositoryID: RepositoryTab.ID) {
-		guard preparedSidebarRepositoryID != repositoryID else { return }
-		preparedSidebarRepositoryID = repositoryID
-		var groups = expandedSidebarGroups
-		groups.formUnion(
-			RepositorySidebarGroupKind.allCases.map {
-				RepositorySidebarGroup(repositoryID: repositoryID, kind: $0)
-			}
-		)
-		if let selectedSection, let kind = RepositorySidebarGroupKind(section: selectedSection) {
-			groups.insert(RepositorySidebarGroup(repositoryID: repositoryID, kind: kind))
-		}
-		if groups != expandedSidebarGroups {
-			expandedSidebarGroups = groups
-		}
-	}
-
-	func setSidebarGroup(_ group: RepositorySidebarGroup, isExpanded: Bool) {
-		if isExpanded {
-			expandedSidebarGroups.insert(group)
-		} else {
-			expandedSidebarGroups.remove(group)
-		}
-	}
-
 	func didChooseRepository(_ url: URL, preservesContent: Bool = false) {
 		refreshTask?.cancel()
 		let changesRepository = repositoryURL != url
@@ -155,8 +108,7 @@ final class WorkspaceViewModel {
 			do {
 				if changesRepository, !preservesContent {
 					actions.resetContent()
-					expandedSidebarGroups = []
-					preparedSidebarRepositoryID = nil
+					navigation.resetForRepositoryChange()
 				}
 				repositoryURL = url
 				try await requestAllContent(
@@ -199,8 +151,7 @@ final class WorkspaceViewModel {
 		isVisible = false
 		refreshTask?.cancel()
 		refreshTask = nil
-		conflictFocusTask?.cancel()
-		conflictFocusTask = nil
+		navigation.cancelPendingNavigation()
 		contentLoadID = nil
 		isLoading = false
 		isLoadingContent = false
@@ -424,14 +375,6 @@ final class WorkspaceViewModel {
 
 	func didApplyDiffMutation() {
 		snapshotRevision += 1
-	}
-
-	func didViewConflict(_ conflict: GitConflict) {
-		selectedSection = .changes
-		conflictFocusTask?.cancel()
-		conflictFocusTask = Task {
-			await actions.focusConflict(conflict)
-		}
 	}
 
 	func didProduceSnapshot(_ snapshot: RepositorySnapshot) {

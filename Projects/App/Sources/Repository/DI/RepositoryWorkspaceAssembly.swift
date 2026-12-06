@@ -36,15 +36,11 @@ final class RepositoryWorkspaceAssembly {
 			dependencies: .init(
 				contentUseCase: dependencies.contentUseCase,
 				changesUseCase: dependencies.changesUseCase,
-				repositoryURL: { output.workspaceViewModel?.repositoryURL }
+				repositoryURL: { output.repositoryURL }
 			),
 			actions: .init(
-				didProduceSnapshot: { snapshot in
-					output.workspaceViewModel?.didProduceSnapshot(snapshot)
-				},
-				didReceiveError: { message in
-					output.workspaceViewModel?.alertMessage = message
-				},
+				didProduceSnapshot: output.didProduceSnapshot,
+				didReceiveError: output.didReceiveError,
 				didSelectConflict: { conflict in
 					output.conflictViewModel?.didSelectConflict(conflict)
 				},
@@ -57,7 +53,7 @@ final class RepositoryWorkspaceAssembly {
 			dependencies: .init(
 				changesUseCase: dependencies.changesUseCase,
 				preferences: diffPreferences,
-				repositoryURL: { output.workspaceViewModel?.repositoryURL }
+				repositoryURL: { output.repositoryURL }
 			),
 			actions: .init(
 				didApplyMutation: { refreshedChanges, originalChange, source in
@@ -71,9 +67,7 @@ final class RepositoryWorkspaceAssembly {
 						hasChanges: output.changesViewModel?.changes.isEmpty == false
 					)
 				},
-				didReceiveError: { message in
-					output.workspaceViewModel?.alertMessage = message
-				}
+				didReceiveError: output.didReceiveError
 			)
 		)
 		output.changesViewModel = changesViewModel
@@ -83,18 +77,14 @@ final class RepositoryWorkspaceAssembly {
 				contentUseCase: dependencies.contentUseCase,
 				operationsUseCase: dependencies.operationsUseCase,
 				openExternalEditor: openExternalEditor,
-				repositoryURL: { output.workspaceViewModel?.repositoryURL },
+				repositoryURL: { output.repositoryURL },
 				externalEditorBundleIdentifier: {
 					UserDefaults.standard.string(forKey: ExternalEditorPreferenceKey.bundleIdentifier)
 				}
 			),
 			actions: .init(
-				didProduceSnapshot: { snapshot in
-					output.workspaceViewModel?.didProduceSnapshot(snapshot)
-				},
-				didReceiveError: { message in
-					output.workspaceViewModel?.alertMessage = message
-				}
+				didProduceSnapshot: output.didProduceSnapshot,
+				didReceiveError: output.didReceiveError
 			)
 		)
 		output.conflictViewModel = conflictViewModel
@@ -103,17 +93,13 @@ final class RepositoryWorkspaceAssembly {
 				contentUseCase: dependencies.contentUseCase,
 				referencesUseCase: dependencies.referencesUseCase,
 				operationsUseCase: dependencies.operationsUseCase,
-				repositoryURL: { output.workspaceViewModel?.repositoryURL }
+				repositoryURL: { output.repositoryURL }
 			),
 			actions: .init(
-				didProduceSnapshot: { snapshot in
-					output.workspaceViewModel?.didProduceSnapshot(snapshot)
-				},
-				didReceiveError: { message in
-					output.workspaceViewModel?.alertMessage = message
-				},
+				didProduceSnapshot: output.didProduceSnapshot,
+				didReceiveError: output.didReceiveError,
 				didRequestViewConflicts: { conflict in
-					output.workspaceViewModel?.didViewConflict(conflict)
+					output.navigation?.showConflict(conflict)
 				}
 			)
 		)
@@ -121,31 +107,23 @@ final class RepositoryWorkspaceAssembly {
 			dependencies: .init(
 				contentUseCase: dependencies.contentUseCase,
 				referencesUseCase: dependencies.referencesUseCase,
-				repositoryURL: { output.workspaceViewModel?.repositoryURL }
+				repositoryURL: { output.repositoryURL }
 			),
 			actions: .init(
-				didProduceSnapshot: { snapshot in
-					output.workspaceViewModel?.didProduceSnapshot(snapshot)
-				},
-				didReceiveError: { message in
-					output.workspaceViewModel?.alertMessage = message
-				}
+				didProduceSnapshot: output.didProduceSnapshot,
+				didReceiveError: output.didReceiveError
 			)
 		)
 		let syncViewModel = RepositorySyncViewModel(
 			dependencies: .init(
 				contentUseCase: dependencies.contentUseCase,
 				referencesUseCase: dependencies.referencesUseCase,
-				repositoryURL: { output.workspaceViewModel?.repositoryURL },
+				repositoryURL: { output.repositoryURL },
 				canAutomaticallyFetch: { output.workspaceViewModel?.canAutomaticallyRefresh == true }
 			),
 			actions: .init(
-				didProduceSnapshot: { snapshot in
-					output.workspaceViewModel?.didProduceSnapshot(snapshot)
-				},
-				didReceiveError: { message in
-					output.workspaceViewModel?.alertMessage = message
-				},
+				didProduceSnapshot: output.didProduceSnapshot,
+				didReceiveError: output.didReceiveError,
 				didFetchAutomatically: {
 					output.workspaceViewModel?.didFetchRemoteState()
 				}
@@ -155,31 +133,23 @@ final class RepositoryWorkspaceAssembly {
 			dependencies: .init(
 				contentUseCase: dependencies.contentUseCase,
 				referencesUseCase: dependencies.referencesUseCase,
-				repositoryURL: { output.workspaceViewModel?.repositoryURL }
+				repositoryURL: { output.repositoryURL }
 			),
 			actions: .init(
-				didProduceSnapshot: { snapshot in
-					output.workspaceViewModel?.didProduceSnapshot(snapshot)
-				},
-				didReceiveError: { message in
-					output.workspaceViewModel?.alertMessage = message
-				}
+				didProduceSnapshot: output.didProduceSnapshot,
+				didReceiveError: output.didReceiveError
 			)
 		)
 		let commitViewModel = CommitViewModel(
 			dependencies: .init(
 				contentUseCase: dependencies.contentUseCase,
 				changesUseCase: dependencies.changesUseCase,
-				repositoryURL: { output.workspaceViewModel?.repositoryURL },
+				repositoryURL: { output.repositoryURL },
 				commitPlanningUseCase: dependencies.commitPlanningUseCase
 			),
 			actions: .init(
-				didProduceSnapshot: { snapshot in
-					output.workspaceViewModel?.didProduceSnapshot(snapshot)
-				},
-				didReceiveError: { message in
-					output.workspaceViewModel?.alertMessage = message
-				},
+				didProduceSnapshot: output.didProduceSnapshot,
+				didReceiveError: output.didReceiveError,
 				didChangeAmendingCommit: { [weak changesViewModel] isAmending in
 					changesViewModel?.didSetAmendingCommit(isAmending)
 				}
@@ -192,39 +162,70 @@ final class RepositoryWorkspaceAssembly {
 			dependencies: .init(
 				changesUseCase: dependencies.changesUseCase,
 				preferences: diffPreferences,
-				repositoryURL: { output.workspaceViewModel?.repositoryURL }
+				repositoryURL: { output.repositoryURL }
 			),
-			actions: .init(
-				didReceiveError: { message in
-					output.workspaceViewModel?.alertMessage = message
-				},
-				didRequestPresentation: {
-					output.workspaceViewModel?.didSelectSection(.history)
-				},
-				didFocusBranch: { [weak referencesViewModel] branch in
-					referencesViewModel?.selectedBranchID = branch.id
-				},
-				didFocusRemoteBranch: { [weak remotesViewModel] branch in
-					remotesViewModel?.selectedRemoteID = branch.remoteName
-				}
-			)
+			didReceiveError: output.didReceiveError
 		)
 		let stashesViewModel = StashesViewModel(
 			dependencies: .init(
 				useCase: dependencies.stashesUseCase,
 				preferences: diffPreferences,
-				repositoryURL: { output.workspaceViewModel?.repositoryURL }
+				repositoryURL: { output.repositoryURL }
 			),
 			actions: .init(
-				didProduceSnapshot: { snapshot in
-					output.workspaceViewModel?.didProduceSnapshot(snapshot)
-				},
-				didReceiveError: { message in
-					output.workspaceViewModel?.alertMessage = message
-				}
+				didProduceSnapshot: output.didProduceSnapshot,
+				didReceiveError: output.didReceiveError
 			)
 		)
 		output.stashesViewModel = stashesViewModel
+		let navigation = WorkspaceNavigation(
+			activate: {
+				[
+					weak historyViewModel, weak referencesViewModel, weak remotesViewModel,
+					weak stashesViewModel
+				]
+				selection in
+				switch selection {
+				case .section:
+					return true
+				case .branch(let id):
+					guard let referencesViewModel,
+						let branch = referencesViewModel.branches.first(where: { $0.id == id }),
+						historyViewModel?.focusCommit(for: branch) == true
+					else {
+						return false
+					}
+					referencesViewModel.selectedBranchID = id
+					return true
+				case .remote(let id):
+					remotesViewModel?.selectedRemoteID = id
+					return true
+				case .remoteBranch(let id):
+					guard let remotesViewModel,
+						let branch = remotesViewModel.remoteBranches.first(where: { $0.id == id }),
+						historyViewModel?.focusCommit(for: branch) == true
+					else {
+						return false
+					}
+					remotesViewModel.selectedRemoteID = branch.remoteName
+					return true
+				case .tag(let id):
+					guard let tag = referencesViewModel?.tags.first(where: { $0.id == id }) else {
+						return false
+					}
+					return historyViewModel?.focusCommit(for: tag) == true
+				case .stash(let id):
+					guard let stashesViewModel, stashesViewModel.stashes.contains(where: { $0.id == id })
+					else { return false }
+					stashesViewModel.didSelectStash(id)
+					return true
+				}
+			},
+			focusConflict: { [weak changesViewModel] conflict in
+				await changesViewModel?.didSelectChanges([.conflict(conflict.path)])
+			}
+		)
+		output.navigation = navigation
 		let viewModel = WorkspaceViewModel(
 			dependencies: .init(
 				contentUseCase: dependencies.contentUseCase,
@@ -316,42 +317,9 @@ final class RepositoryWorkspaceAssembly {
 					changesDiffViewModel?.didChangeDiffOptions()
 					historyViewModel?.didChangeDiffOptions()
 					stashesViewModel?.didChangeDiffOptions()
-				},
-				focusConflict: { [weak changesViewModel] conflict in
-					await changesViewModel?.didSelectChanges([.conflict(conflict.path)])
-				},
-				activateSidebarSelection: {
-					[
-						weak historyViewModel, weak referencesViewModel,
-						weak remotesViewModel,
-						weak stashesViewModel,
-					]
-					selection in
-					switch selection {
-					case .section:
-						break
-					case .branch(_, let id):
-						guard
-							let branch = referencesViewModel?.branches.first(where: { $0.id == id })
-						else { return }
-						historyViewModel?.didOpenBranch(branch)
-					case .remote(_, let id):
-						remotesViewModel?.selectedRemoteID = id
-					case .remoteBranch(_, let id):
-						guard
-							let branch = remotesViewModel?.remoteBranches.first(where: { $0.id == id })
-						else { return }
-						historyViewModel?.didOpenRemoteBranch(branch)
-					case .tag(_, let id):
-						guard let tag = referencesViewModel?.tags.first(where: { $0.id == id }) else {
-							return
-						}
-						historyViewModel?.didOpenTag(tag)
-					case .stash(_, let id):
-						stashesViewModel?.didSelectStash(id)
-					}
 				}
 			),
+			navigation: navigation,
 			repositoryURL: repositoryURL
 		)
 		output.workspaceViewModel = viewModel
@@ -381,16 +349,16 @@ final class RepositoryWorkspaceAssembly {
 				},
 				pushRemoteNames: { syncViewModel.pushRemoteChoices },
 				canStageSelection: {
-					viewModel.selectedSection == .changes && changesViewModel.canStageSelection
+					navigation.selectedSection == .changes && changesViewModel.canStageSelection
 				},
 				canUnstageSelection: {
-					viewModel.selectedSection == .changes && changesViewModel.canUnstageSelection
+					navigation.selectedSection == .changes && changesViewModel.canUnstageSelection
 				},
 				canStageAllChanges: {
-					viewModel.selectedSection == .changes && changesViewModel.canStageAllChanges
+					navigation.selectedSection == .changes && changesViewModel.canStageAllChanges
 				},
 				canUnstageAllChanges: {
-					viewModel.selectedSection == .changes && changesViewModel.canUnstageAllChanges
+					navigation.selectedSection == .changes && changesViewModel.canUnstageAllChanges
 				},
 				selectedBranch: { referencesViewModel.selectedBranch },
 				selectedCommit: { historyViewModel.selectedCommit },

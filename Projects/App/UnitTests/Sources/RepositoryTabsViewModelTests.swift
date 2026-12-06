@@ -198,31 +198,24 @@ struct RepositoryTabsViewModelTests {
 	}
 
 	@Test
-	func testSidebarSelectionActivationOwnsWorkspaceNavigation() {
+	func testSidebarNavigationDoesNotSelectOtherRepositoryWindows() throws {
 		let repository = makeSavedRepository(name: "Current", position: 0, isSelected: true)
 		let store = SavedRepositoryStoreSpy(repositories: [repository])
 		let viewModel = makeRepositoryTabsViewModel(savedRepositoryStore: store)
-		let selection = RepositorySidebarSelection.section(
-			repositoryID: repository.id,
-			section: .history
-		)
+		let navigation = try #require(viewModel.selectedTab?.workspace.viewModel.navigation)
 
-		#expect(viewModel.selectedWorkspace?.selectedSection == .changes)
+		#expect(navigation.selectedSection == .changes)
 
-		viewModel.didActivateSidebarSelection(selection)
+		navigation.selectSidebarItem(.section(.history))
 
-		#expect(viewModel.selectedWorkspace?.selectedSection == .history)
+		#expect(navigation.selectedSection == .history)
+		#expect(viewModel.selectedTabID == repository.id)
 		#expect(store.selectionRequestIDs.isEmpty)
 	}
 
 	@Test
-	func testWindowViewModelOwnsImporterCloneAndSidebarState() async {
+	func testWindowViewModelConsumesCloneImporterRequest() {
 		let viewModel = RepositoryWindowViewModel()
-		let repositoryID = UUID()
-		let selection = RepositorySidebarSelection.section(
-			repositoryID: repositoryID,
-			section: .history
-		)
 
 		viewModel.didPresentCloneDestinationImporter(
 			remoteURL: "  https://github.com/owner/Pluminon.git  ")
@@ -234,10 +227,6 @@ struct RepositoryTabsViewModelTests {
 			Issue.record("Expected a clone folder import request")
 		}
 		#expect(!(viewModel.isFolderImporterPresented))
-
-		await viewModel.didSelectSidebarItem(selection)
-
-		#expect(viewModel.sidebarSelection == selection)
 	}
 
 	@Test
@@ -322,12 +311,14 @@ struct RepositoryTabsViewModelTests {
 		let viewModel = makeRepositoryTabsViewModel(savedRepositoryStore: store)
 
 		viewModel.didPrepareTab(background.id)
-		viewModel.didActivateSidebarSelection(.section(repositoryID: background.id, section: .history))
+		let backgroundNavigation = viewModel.tab(id: background.id)?.workspace.viewModel.navigation
+		backgroundNavigation?.selectSidebarItem(.section(.history))
 
 		#expect(viewModel.selectedTabID == first.id)
 		#expect(store.selectionRequestIDs.isEmpty)
 		#expect(viewModel.tab(id: background.id)?.hasLoadedContent == true)
-		#expect(viewModel.tab(id: background.id)?.workspace.viewModel.selectedSection == .history)
+		#expect(backgroundNavigation?.selectedSection == .history)
+		#expect(viewModel.selectedTab?.workspace.viewModel.navigation.selectedSection == .changes)
 	}
 
 	@Test
@@ -393,7 +384,7 @@ struct RepositoryTabsViewModelTests {
 		let workspace = try #require(viewModel.tab(id: repository.id)?.workspace)
 		workspace.commitViewModel.subject = "Uncommitted subject"
 		workspace.commitViewModel.body = "Uncommitted body"
-		workspace.viewModel.didSelectSection(.history)
+		workspace.viewModel.navigation.selectSidebarItem(.section(.history))
 		store.savedRepositoryOverride = movedRepository
 
 		viewModel.didChooseRepository(movedURL, actions: .init(didOpenRepository: { _ in }))
@@ -408,7 +399,7 @@ struct RepositoryTabsViewModelTests {
 		#expect(viewModel.tab(id: repository.id)?.workspace === workspace)
 		#expect(workspace.commitViewModel.subject == "Uncommitted subject")
 		#expect(workspace.commitViewModel.body == "Uncommitted body")
-		#expect(workspace.viewModel.selectedSection == .history)
+		#expect(workspace.viewModel.navigation.selectedSection == .history)
 	}
 
 	private func waitUntil(

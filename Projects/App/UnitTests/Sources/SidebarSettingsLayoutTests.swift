@@ -19,7 +19,7 @@ struct SidebarSettingsLayoutTests {
 	) async throws {
 		let (width, remoteCount) = configuration
 		let workspace = makeRepositoryWorkspace()
-		let repositoryID = UUID()
+		let navigation = workspace.viewModel.navigation
 		let remotes = ["origin", "upstream"].prefix(remoteCount).map { name in
 			GitRemote(
 				name: name, fetchURL: "https://example.com/\(name).git", pushURL: nil,
@@ -57,17 +57,13 @@ struct SidebarSettingsLayoutTests {
 						reference: "stash@{0}", hash: "1234567", subject: "WIP: Repository settings", date: .now
 					)
 				], fileTree: []))
-		let windowModel = RepositoryWindowViewModel()
-		let selection = RepositorySidebarSelection.section(
-			repositoryID: repositoryID, section: .changes)
-		windowModel.selectSidebarItem(selection)
+		let selection = RepositorySidebarSelection.section(.changes)
 		let sidebar = RepositorySidebar(
-			viewModel: workspace.viewModel, windowViewModel: windowModel,
+			navigation: navigation,
 			changesViewModel: workspace.changesViewModel,
 			operationViewModel: workspace.operationViewModel,
 			referencesViewModel: workspace.referencesViewModel,
-			remotesViewModel: workspace.remotesViewModel, stashesViewModel: workspace.stashesViewModel,
-			repositoryID: repositoryID)
+			remotesViewModel: workspace.remotesViewModel, stashesViewModel: workspace.stashesViewModel)
 		let controller = NSHostingController(rootView: AnyView(EmptyView()))
 		let window = makeWindow(
 			controller: controller, size: .init(width: width, height: 680), colorScheme: colorScheme)
@@ -82,26 +78,22 @@ struct SidebarSettingsLayoutTests {
 		let expandedCount = outlineView.numberOfRows
 		try capture(
 			controller.view, name: "sidebar-\(Int(width))-\(colorScheme)-\(remoteCount)-remotes")
-		let group = RepositorySidebarGroup(repositoryID: repositoryID, kind: .branches)
-		workspace.viewModel.setSidebarGroup(group, isExpanded: false)
+		navigation.setSidebarGroup(.branches, isExpanded: false)
 		try await settle(controller.view)
 		#expect(outlineView.numberOfRows < expandedCount)
-		#expect(windowModel.sidebarSelection == selection)
-		workspace.viewModel.didPrepareSidebar(repositoryID: repositoryID)
-		#expect(!workspace.viewModel.expandedSidebarGroups.contains(group))
+		#expect(navigation.sidebarSelection == selection)
+		#expect(!navigation.expandedGroups.contains(.branches))
 		let beforeRemoteCollapse = outlineView.numberOfRows
-		workspace.viewModel.setSidebarGroup(
-			.init(repositoryID: repositoryID, kind: .remotes), isExpanded: false)
+		navigation.setSidebarGroup(.remotes, isExpanded: false)
 		try await settle(controller.view)
 		#expect(beforeRemoteCollapse - outlineView.numberOfRows == remotes.flatMap(\.branches).count)
-		#expect(windowModel.sidebarSelection == selection)
+		#expect(navigation.sidebarSelection == selection)
 		let beforeStashCollapse = outlineView.numberOfRows
-		workspace.viewModel.setSidebarGroup(
-			.init(repositoryID: repositoryID, kind: .stashes), isExpanded: false)
+		navigation.setSidebarGroup(.stashes, isExpanded: false)
 		try await settle(controller.view)
 		#expect(
 			beforeStashCollapse - outlineView.numberOfRows == workspace.stashesViewModel.stashes.count)
-		#expect(windowModel.sidebarSelection == selection)
+		#expect(navigation.sidebarSelection == selection)
 	}
 
 	@Test(

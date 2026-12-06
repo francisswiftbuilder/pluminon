@@ -55,6 +55,45 @@ struct HistoryViewModelTests {
 	}
 
 	@Test
+	func aTagCanFocusItsCommitWhileTheGraphIsBeingBuilt() async throws {
+		let viewModel = makeViewModel()
+		let target = makeCommit(index: 1, subject: "Tagged commit")
+		let tag = GitTag(
+			name: "v1.0.0", shortHash: target.shortHash, targetHash: target.hash,
+			date: nil, subject: target.subject)
+		viewModel.apply(makeSnapshot(commits: [makeCommit(index: 0), target]))
+
+		#expect(viewModel.commitGraphItems.isEmpty)
+		#expect(viewModel.focusCommit(for: tag))
+		#expect(viewModel.selectedCommit?.id == target.id)
+		#expect(viewModel.historyFocusRequest == nil)
+
+		try await waitUntil { viewModel.displayedCommitGraphItems.contains { $0.id == target.id } }
+		#expect(viewModel.historyFocusRequest?.commitID == target.id)
+		#expect(viewModel.selectedCommitID == target.id)
+	}
+
+	@Test
+	func aSidebarReferenceRevealsItsCommitAfterAHistorySearch() async throws {
+		let viewModel = makeViewModel()
+		let matching = makeCommit(index: 0, subject: "Update the release notes")
+		let target = makeCommit(index: 1, subject: "Fix branch navigation")
+		let branch = GitRemoteBranch(
+			name: "navigation", fullName: "origin/navigation", remoteName: "origin",
+			shortHash: target.shortHash, hash: target.hash)
+		viewModel.apply(makeSnapshot(commits: [matching, target]))
+		try await waitUntil { viewModel.displayedCommitGraphItems.count == 2 }
+		viewModel.didChangeSearchText("release")
+		try await waitUntil { viewModel.displayedCommitGraphItems.map(\.commit) == [matching] }
+
+		#expect(viewModel.focusCommit(for: branch))
+
+		#expect(viewModel.searchText.isEmpty)
+		#expect(viewModel.displayedCommitGraphItems.contains { $0.id == target.id })
+		#expect(viewModel.selectedCommitID == target.id)
+	}
+
+	@Test
 	func testResetDiscardsAPendingCommitGraphLayout() async throws {
 		let viewModel = makeViewModel()
 
@@ -195,12 +234,7 @@ struct HistoryViewModelTests {
 				preferences: WorkspaceDiffPreferences(),
 				repositoryURL: { URL(fileURLWithPath: "/tmp/Pluminon") }
 			),
-			actions: HistoryViewModel.Actions(
-				didReceiveError: didReceiveError,
-				didRequestPresentation: {},
-				didFocusBranch: { _ in },
-				didFocusRemoteBranch: { _ in }
-			)
+			didReceiveError: didReceiveError
 		)
 	}
 

@@ -6,25 +6,6 @@ import Observation
 @MainActor
 @Observable
 public final class HistoryViewModel {
-	public struct Actions {
-		public let didReceiveError: @MainActor (String) -> Void
-		public let didRequestPresentation: @MainActor () -> Void
-		public let didFocusBranch: @MainActor (GitBranch) -> Void
-		public let didFocusRemoteBranch: @MainActor (GitRemoteBranch) -> Void
-
-		public init(
-			didReceiveError: @escaping @MainActor (String) -> Void,
-			didRequestPresentation: @escaping @MainActor () -> Void,
-			didFocusBranch: @escaping @MainActor (GitBranch) -> Void,
-			didFocusRemoteBranch: @escaping @MainActor (GitRemoteBranch) -> Void
-		) {
-			self.didReceiveError = didReceiveError
-			self.didRequestPresentation = didRequestPresentation
-			self.didFocusBranch = didFocusBranch
-			self.didFocusRemoteBranch = didFocusRemoteBranch
-		}
-	}
-
 	public struct Dependencies {
 		public let changesUseCase: any RepositoryChangesUseCase
 		public let preferences: WorkspaceDiffPreferences
@@ -48,7 +29,6 @@ public final class HistoryViewModel {
 	var displayedCommitGraphItems: [CommitGraphItem] = []
 	var selectedCommitFiles: [CommitDiffFile] = []
 	var commitImageDiff: GitImageDiff?
-	var historyFocusRequest: HistoryFocusRequest?
 	var isLoadingCommitDiff = false
 	var isLoadingCommitImageDiff = false
 	public private(set) var hasWorkingTreeChanges = false
@@ -58,6 +38,7 @@ public final class HistoryViewModel {
 	private var commitDiffRequestSequence = 0
 	private var activeCommitImageDiffRequestID: Int?
 	private var commitImageDiffRequestSequence = 0
+	private var requestedFocus: HistoryFocusRequest?
 	private var commits: [GitCommit] = []
 	private var snapshotRevision = 0
 	@ObservationIgnored private var commitDiffTask: Task<Void, Never>?
@@ -65,14 +46,14 @@ public final class HistoryViewModel {
 	@ObservationIgnored private var layoutTask: Task<Void, Never>?
 	@ObservationIgnored private var searchTask: Task<Void, Never>?
 	private let dependencies: Dependencies
-	private let actions: Actions
+	private let didReceiveError: @MainActor (String) -> Void
 
 	public init(
 		dependencies: Dependencies,
-		actions: Actions
+		didReceiveError: @escaping @MainActor (String) -> Void
 	) {
 		self.dependencies = dependencies
-		self.actions = actions
+		self.didReceiveError = didReceiveError
 	}
 
 	private var changesUseCase: any RepositoryChangesUseCase {
@@ -87,20 +68,11 @@ public final class HistoryViewModel {
 		dependencies.repositoryURL
 	}
 
-	private var didReceiveError: @MainActor (String) -> Void {
-		actions.didReceiveError
-	}
-
-	private var didRequestPresentation: @MainActor () -> Void {
-		actions.didRequestPresentation
-	}
-
-	private var didFocusBranch: @MainActor (GitBranch) -> Void {
-		actions.didFocusBranch
-	}
-
-	private var didFocusRemoteBranch: @MainActor (GitRemoteBranch) -> Void {
-		actions.didFocusRemoteBranch
+	var historyFocusRequest: HistoryFocusRequest? {
+		guard let requestedFocus,
+			displayedCommitGraphItems.contains(where: { $0.id == requestedFocus.commitID })
+		else { return nil }
+		return requestedFocus
 	}
 
 	deinit {
@@ -168,13 +140,14 @@ public final class HistoryViewModel {
 		selectedCommitFileID = nil
 		commitGraphItems = []
 		displayedCommitGraphItems = []
-		historyFocusRequest = nil
+		requestedFocus = nil
 		clearDisplayedCommitDiff()
 	}
 
 	func didSelectCommit(_ commitID: String?) async {
 		await Task.yield()
 		guard !Task.isCancelled, selectedCommitID != commitID else { return }
+		requestedFocus = nil
 		selectedCommitID = commitID
 		selectedCommitFileID = nil
 		didChangeSelectedCommit()
@@ -188,6 +161,7 @@ public final class HistoryViewModel {
 
 	func didChangeSearchText(_ searchText: String) {
 		guard searchText != self.searchText else { return }
+		requestedFocus = nil
 		self.searchText = searchText
 		requestFilter()
 	}
@@ -196,39 +170,42 @@ public final class HistoryViewModel {
 		didChangeSelectedCommit(forceReload: true)
 	}
 
-	public func didOpenBranch(_ branch: GitBranch) {
+	public func focusCommit(for branch: GitBranch) -> Bool {
 		guard
-			let item = commitGraphItems.first(where: {
-				$0.commit.shortHash == branch.shortHash || $0.commit.hash.hasPrefix(branch.shortHash)
+			let commit = commits.first(where: {
+				$0.hash == branch.hash
+					|| (branch.hash == branch.shortHash
+						&& ($0.shortHash == branch.shortHash || $0.hash.hasPrefix(branch.shortHash)))
 			})
 		else {
 			didReceiveError("The latest commit for branch \(branch.name) is not available in History.")
-			return
+			return false
 		}
 
-		focus(item)
-		didFocusBranch(branch)
+		focus(commit)
+		return true
 	}
 
-	public func didOpenRemoteBranch(_ branch: GitRemoteBranch) {
-		guard let item = commitGraphItems.first(where: { $0.commit.hash == branch.hash }) else {
+	public func focusCommit(for branch: GitRemoteBranch) -> Bool {
+		guard let commit = commits.first(where: { $0.hash == branch.hash }) else {
 			didReceiveError(
 				"The latest commit for remote branch \(branch.fullName) is not available in History."
 			)
-			return
+			return false
 		}
 
-		focus(item)
-		didFocusRemoteBranch(branch)
+		focus(commit)
+		return true
 	}
 
-	public func didOpenTag(_ tag: GitTag) {
-		guard let item = commitGraphItems.first(where: { $0.commit.hash == tag.targetHash }) else {
+	public func focusCommit(for tag: GitTag) -> Bool {
+		guard let commit = commits.first(where: { $0.hash == tag.targetHash }) else {
 			didReceiveError("The commit for tag \(tag.name) is not available in History.")
-			return
+			return false
 		}
 
-		focus(item)
+		focus(commit)
+		return true
 	}
 
 	func didChangeSelectedCommit(forceReload: Bool = false) {
@@ -296,7 +273,7 @@ public final class HistoryViewModel {
 	}
 
 	public var selectedCommit: GitCommit? {
-		commitGraphItems.first { $0.id == selectedCommitID }?.commit
+		commits.first { $0.id == selectedCommitID }
 	}
 
 	var selectedCommitFile: CommitDiffFile? {
@@ -373,18 +350,19 @@ public final class HistoryViewModel {
 
 	private func preserveSelection() {
 		if commitGraphItems.contains(where: { $0.id == selectedCommitID }) == false {
+			requestedFocus = nil
 			selectedCommitID = commitGraphItems.first?.id
 			selectedCommitFileID = nil
 		}
 		didChangeSelectedCommit()
 	}
 
-	private func focus(_ item: CommitGraphItem) {
+	private func focus(_ commit: GitCommit) {
+		didChangeSearchText("")
 		clearDisplayedCommitDiff()
-		selectedCommitID = item.id
+		selectedCommitID = commit.id
 		didChangeSelectedCommit()
-		historyFocusRequest = HistoryFocusRequest(commitID: item.id, isAnimated: false)
-		didRequestPresentation()
+		requestedFocus = HistoryFocusRequest(commitID: commit.id, isAnimated: false)
 	}
 
 	private func clearDisplayedCommitDiff() {

@@ -37,10 +37,6 @@ final class RepositoryTabsViewModel {
 		tabs.first { $0.id == selectedTabID }
 	}
 
-	var selectedWorkspace: WorkspaceViewModel? {
-		selectedTab?.workspace.viewModel
-	}
-
 	func tab(id: RepositoryTab.ID?) -> RepositoryTab? {
 		guard let id else { return nil }
 		return tabs.first { $0.id == id }
@@ -177,16 +173,6 @@ final class RepositoryTabsViewModel {
 		tab.workspace.viewModel.didRequestInitialLoad()
 	}
 
-	func didActivateSidebarSelection(_ selection: RepositorySidebarSelection?) {
-		guard
-			let selection,
-			let tab = tabs.first(where: { $0.id == selection.repositoryID })
-		else { return }
-
-		didPrepareTab(tab.id)
-		tab.workspace.viewModel.didActivateSidebarSelection(selection)
-	}
-
 	func didCloseRepositoryWindow(_ id: SavedRepository.ID) {
 		guard let workspace = tab(id: id)?.workspace else { return }
 		workspace.viewModel.onDisappear()
@@ -271,14 +257,5 @@ final class RepositoryTabsViewModel {
 	private func activateSelectedTabIfNeeded() {
 		guard let selectedTabID else { return }
 		didPrepareTab(selectedTabID)
-	}
-
-	func defaultSidebarSelection(
-		repositoryID: RepositoryTab.ID
-	) -> RepositorySidebarSelection {
-		let section =
-			tabs.first(where: { $0.id == repositoryID })?.workspace.viewModel.selectedSection
-			?? .changes
-		return .section(repositoryID: repositoryID, section: section)
 	}
 }

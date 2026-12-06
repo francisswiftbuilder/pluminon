@@ -75,7 +75,7 @@ struct RepositoryObservationTests {
 	func stagingCommandsFollowTheSelectionAndVisibleSection() async {
 		let workspace = makeRepositoryWorkspace()
 		defer { workspace.onDisappear() }
-		workspace.viewModel.didSelectSection(.changes)
+		workspace.viewModel.navigation.selectSidebarItem(.section(.changes))
 		let change = WorkingTreeChange(
 			path: "Sources/Change.swift", previousPath: nil, indexState: .modified,
 			workingTreeState: .modified)
@@ -93,7 +93,7 @@ struct RepositoryObservationTests {
 		}
 		#expect(workspace.focusedActionsViewModel.focusedActions.stageSelectedChanges == nil)
 		#expect(workspace.focusedActionsViewModel.focusedActions.unstageSelectedChanges != nil)
-		workspace.viewModel.didSelectSection(.history)
+		workspace.viewModel.navigation.selectSidebarItem(.section(.history))
 		#expect(workspace.focusedActionsViewModel.focusedActions.stageSelectedChanges == nil)
 		#expect(workspace.focusedActionsViewModel.focusedActions.unstageSelectedChanges == nil)
 		#expect(workspace.focusedActionsViewModel.focusedActions.stageAllChanges == nil)

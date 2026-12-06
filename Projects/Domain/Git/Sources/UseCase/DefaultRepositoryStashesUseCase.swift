@@ -2,10 +2,10 @@ import DomainGitInterface
 import Foundation
 
 public struct DefaultRepositoryStashesUseCase: RepositoryStashesUseCase {
-	private let repository: any GitRepository
+	private let repository: any GitStashesRepository
 	private let content: any RepositoryContentUseCase
 
-	public init(repository: any GitRepository, content: any RepositoryContentUseCase) {
+	public init(repository: any GitStashesRepository, content: any RepositoryContentUseCase) {
 		self.repository = repository
 		self.content = content
 	}

@@ -21,11 +21,7 @@ struct RepositoryTabsView: View {
 				.navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 300)
 		} detail: {
 			if let repositoryTab {
-				WorkspaceView(
-					workspace: repositoryTab.workspace,
-					windowViewModel: windowViewModel,
-					repositoryID: repositoryTab.id
-				)
+				WorkspaceView(workspace: repositoryTab.workspace)
 			} else {
 				RepositoryWelcomeContainerView(
 					source: browserSource ?? .remote,
@@ -43,12 +39,6 @@ struct RepositoryTabsView: View {
 		.navigationTitle(title)
 		.task {
 			restoreRepositoryWindows()
-		}
-		.onChange(of: repositoryID) { _, id in
-			activateRepository(id)
-		}
-		.onChange(of: windowViewModel.sidebarSelection) { _, selection in
-			activateSidebarSelection(selection)
 		}
 		.toolbar {
 			ToolbarItem(placement: .navigation) {
@@ -139,14 +129,12 @@ struct RepositoryTabsView: View {
 		if let repositoryTab {
 			let workspace = repositoryTab.workspace
 			RepositorySidebar(
-				viewModel: workspace.viewModel,
-				windowViewModel: windowViewModel,
+				navigation: workspace.viewModel.navigation,
 				changesViewModel: workspace.changesViewModel,
 				operationViewModel: workspace.operationViewModel,
 				referencesViewModel: workspace.referencesViewModel,
 				remotesViewModel: workspace.remotesViewModel,
-				stashesViewModel: workspace.stashesViewModel,
-				repositoryID: repositoryTab.id
+				stashesViewModel: workspace.stashesViewModel
 			)
 		} else {
 			List(selection: $browserSource) {
@@ -226,55 +214,14 @@ struct RepositoryTabsView: View {
 	}
 
 	private func restoreRepositoryWindows() {
-		guard let coordinator else { return }
 		guard
-			let restoration = viewModel.requestWindowRestoration(
-				currentRepositoryID: repositoryID
-			)
-		else {
-			activateRepository(repositoryID)
-			return
-		}
+			let coordinator,
+			let restoration = viewModel.requestWindowRestoration(currentRepositoryID: repositoryID)
+		else { return }
 
 		repositoryID = restoration.primaryRepositoryID
 		if repositoryID == nil, !viewModel.tabs.isEmpty { browserSource = .local }
-		activateRepository(repositoryID)
 		coordinator.restoreRepositoryWindows(restoration)
-	}
-
-	private func activateRepository(_ id: RepositoryTab.ID?) {
-		Task { @MainActor in
-			await Task.yield()
-			guard repositoryID == id else { return }
-			guard let id, viewModel.tab(id: id) != nil else {
-				windowViewModel.selectSidebarItem(nil)
-				return
-			}
-
-			if windowViewModel.sidebarSelection?.repositoryID != id {
-				windowViewModel.selectSidebarItem(
-					viewModel.defaultSidebarSelection(repositoryID: id)
-				)
-			}
-		}
-	}
-
-	private func activateSidebarSelection(_ selection: RepositorySidebarSelection?) {
-		guard let selection else { return }
-		if selection != viewModel.defaultSidebarSelection(repositoryID: selection.repositoryID) {
-			viewModel.didActivateSidebarSelection(selection)
-		}
-		if selection.repositoryID != repositoryID {
-			openRepository(selection.repositoryID)
-		}
-	}
-
-	private func openRepository(_ id: RepositoryTab.ID) {
-		guard id != repositoryID else {
-			activateRepository(id)
-			return
-		}
-		coordinator?.openNewTab(repositoryID: id, from: nil)
 	}
 
 	private func openSavedRepository(_ id: RepositoryTab.ID) {
@@ -294,8 +241,8 @@ struct RepositoryTabsView: View {
 		guard coordinator?.focusRepositoryIfOpen(id) != true else { return }
 		if repositoryID == nil {
 			repositoryID = id
-		} else {
-			openRepository(id)
+		} else if repositoryID != id {
+			coordinator?.openNewTab(repositoryID: id, from: nil)
 		}
 	}
 

@@ -5,37 +5,11 @@ import FeatureRepositoryStashes
 import SwiftUI
 
 struct RepositoryNavigationRows: View {
-	let workspace: WorkspaceViewModel
-	private let changesViewModel: ChangesViewModel
-	private let referencesViewModel: RepositoryReferencesViewModel
-	private let remotesViewModel: RemotesViewModel
-	private let stashesViewModel: StashesViewModel
-	let repositoryID: RepositoryTab.ID
-	let onCreateBranch: () -> Void
-	let onManageRemotes: () -> Void
-	let onManageStashes: () -> Void
-
-	init(
-		workspace: WorkspaceViewModel,
-		changesViewModel: ChangesViewModel,
-		referencesViewModel: RepositoryReferencesViewModel,
-		remotesViewModel: RemotesViewModel,
-		stashesViewModel: StashesViewModel,
-		repositoryID: RepositoryTab.ID,
-		onCreateBranch: @escaping () -> Void,
-		onManageRemotes: @escaping () -> Void,
-		onManageStashes: @escaping () -> Void
-	) {
-		self.workspace = workspace
-		self.changesViewModel = changesViewModel
-		self.referencesViewModel = referencesViewModel
-		self.remotesViewModel = remotesViewModel
-		self.stashesViewModel = stashesViewModel
-		self.repositoryID = repositoryID
-		self.onCreateBranch = onCreateBranch
-		self.onManageRemotes = onManageRemotes
-		self.onManageStashes = onManageStashes
-	}
+	let navigation: WorkspaceNavigation
+	let changesViewModel: ChangesViewModel
+	let referencesViewModel: RepositoryReferencesViewModel
+	let remotesViewModel: RemotesViewModel
+	let stashesViewModel: StashesViewModel
 
 	var body: some View {
 		Section("Repository") {
@@ -47,18 +21,20 @@ struct RepositoryNavigationRows: View {
 		Section(isExpanded: expansion(for: .branches)) {
 			ForEach(referencesViewModel.branches) { branch in
 				BranchSidebarRow(branch: branch)
-					.tag(RepositorySidebarSelection.branch(repositoryID: repositoryID, id: branch.id))
+					.tag(RepositorySidebarSelection.branch(id: branch.id))
 			}
 		} header: {
 			Text("Branches").contextMenu {
-				Button("New Branch…", systemImage: "plus", action: onCreateBranch)
+				Button("New Branch…", systemImage: "plus") {
+					referencesViewModel.didPresentNewBranch()
+				}
 			}
 		}
 
 		Section(isExpanded: expansion(for: .remotes)) {
 			ForEach(remotesViewModel.remoteBranches) { branch in
 				RemoteBranchSidebarRow(branch: branch, showsRemoteName: remotesViewModel.remotes.count > 1)
-					.tag(RepositorySidebarSelection.remoteBranch(repositoryID: repositoryID, id: branch.id))
+					.tag(RepositorySidebarSelection.remoteBranch(id: branch.id))
 					.help(remoteBranchHelp(branch))
 			}
 		} header: {
@@ -74,7 +50,9 @@ struct RepositoryNavigationRows: View {
 				remotesViewModel.remotes.map { "\($0.name) · \(fetchStatus($0))" }.joined(separator: "\n")
 			)
 			.contextMenu {
-				Button("Manage Remotes…", systemImage: "network", action: onManageRemotes)
+				Button("Manage Remotes…", systemImage: "network") {
+					navigation.selectSidebarItem(.section(.remotes))
+				}
 				Button("Add Remote…", systemImage: "plus") {
 					remotesViewModel.didPresentAddRemote()
 				}
@@ -85,7 +63,7 @@ struct RepositoryNavigationRows: View {
 			Section("Tags", isExpanded: expansion(for: .tags)) {
 				ForEach(referencesViewModel.tags) { tag in
 					TagSidebarRow(tag: tag)
-						.tag(RepositorySidebarSelection.tag(repositoryID: repositoryID, id: tag.id))
+						.tag(RepositorySidebarSelection.tag(id: tag.id))
 						.help(tag.name)
 				}
 			}
@@ -94,12 +72,14 @@ struct RepositoryNavigationRows: View {
 		Section(isExpanded: expansion(for: .stashes)) {
 			ForEach(stashesViewModel.stashes) { stash in
 				SidebarChildRow(title: stash.subject, systemImage: "archivebox", accessory: nil)
-					.tag(RepositorySidebarSelection.stash(repositoryID: repositoryID, id: stash.id))
+					.tag(RepositorySidebarSelection.stash(id: stash.id))
 					.help("\(stash.reference) · \(stash.subject)")
 			}
 		} header: {
 			Text("Stashes").contextMenu {
-				Button("Manage Stashes…", systemImage: "archivebox", action: onManageStashes)
+				Button("Manage Stashes…", systemImage: "archivebox") {
+					navigation.selectSidebarItem(.section(.stashes))
+				}
 			}
 		}
 	}
@@ -127,13 +107,12 @@ struct RepositoryNavigationRows: View {
 		_ section: WorkspaceSection, badgeCount: Int? = nil
 	) -> some View {
 		SidebarSectionRow(section: section, badgeCount: badgeCount)
-			.tag(RepositorySidebarSelection.section(repositoryID: repositoryID, section: section))
+			.tag(RepositorySidebarSelection.section(section))
 	}
 
 	private func expansion(for kind: RepositorySidebarGroupKind) -> Binding<Bool> {
-		let group = RepositorySidebarGroup(repositoryID: repositoryID, kind: kind)
-		return Binding(
-			get: { workspace.expandedSidebarGroups.contains(group) },
-			set: { workspace.setSidebarGroup(group, isExpanded: $0) })
+		Binding(
+			get: { navigation.expandedGroups.contains(kind) },
+			set: { navigation.setSidebarGroup(kind, isExpanded: $0) })
 	}
 }

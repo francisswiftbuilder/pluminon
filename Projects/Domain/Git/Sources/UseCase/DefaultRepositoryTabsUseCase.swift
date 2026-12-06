@@ -3,10 +3,10 @@ import Foundation
 
 @MainActor
 public final class DefaultRepositoryTabsUseCase: RepositoryTabsUseCase {
-	private let repository: any GitRepository
+	private let repository: any GitRepositoryOpening
 	private let store: any SavedRepositoryStore
 
-	public init(repository: any GitRepository, store: any SavedRepositoryStore) {
+	public init(repository: any GitRepositoryOpening, store: any SavedRepositoryStore) {
 		self.repository = repository
 		self.store = store
 	}

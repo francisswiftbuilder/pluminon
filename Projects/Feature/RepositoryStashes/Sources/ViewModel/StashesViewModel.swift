@@ -185,8 +185,8 @@ public final class StashesViewModel {
 		}
 	}
 
-	public func didRequestApplyStash(restoreIndex: Bool = true) {
-		guard let repositoryURL = repositoryURL(), let stash = selectedStash else { return }
+	public func didRequestApplyStash(_ stash: GitStash? = nil, restoreIndex: Bool = true) {
+		guard let repositoryURL = repositoryURL(), let stash = stash ?? selectedStash else { return }
 		let useCase = useCase
 		requestMutation {
 			try await useCase.applyStash(stash, restoreIndex: restoreIndex, at: repositoryURL)
@@ -318,8 +318,8 @@ public final class StashesViewModel {
 		isLoadingImageDiff = false
 	}
 
-	public func didRequestPopStash(restoreIndex: Bool = true) {
-		guard let repositoryURL = repositoryURL(), let stash = selectedStash else { return }
+	public func didRequestPopStash(_ stash: GitStash? = nil, restoreIndex: Bool = true) {
+		guard let repositoryURL = repositoryURL(), let stash = stash ?? selectedStash else { return }
 		let useCase = useCase
 		requestMutation {
 			try await useCase.popStash(stash, restoreIndex: restoreIndex, at: repositoryURL)

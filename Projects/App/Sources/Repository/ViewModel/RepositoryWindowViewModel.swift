@@ -6,7 +6,6 @@ import Observation
 final class RepositoryWindowViewModel {
 	private(set) var folderImportRequest: RepositoryFolderImportRequest?
 	private(set) var isFolderImporterPresented = false
-	var sidebarSelection: RepositorySidebarSelection?
 
 	func didPresentRepositoryImporter() {
 		folderImportRequest = .openRepository
@@ -60,16 +59,5 @@ final class RepositoryWindowViewModel {
 			isFolderImporterPresented = false
 		}
 		return folderImportRequest
-	}
-
-	func didSelectSidebarItem(_ selection: RepositorySidebarSelection?) async {
-		await Task.yield()
-		guard !Task.isCancelled, sidebarSelection != selection else { return }
-		sidebarSelection = selection
-	}
-
-	func selectSidebarItem(_ selection: RepositorySidebarSelection?) {
-		guard sidebarSelection != selection else { return }
-		sidebarSelection = selection
 	}
 }

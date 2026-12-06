@@ -5,51 +5,21 @@ import FeatureRepositoryStashes
 import SwiftUI
 
 struct RepositorySidebar: View {
-	let viewModel: WorkspaceViewModel
-	let windowViewModel: RepositoryWindowViewModel
+	let navigation: WorkspaceNavigation
 	let changesViewModel: ChangesViewModel
 	let operationViewModel: RepositoryOperationViewModel
 	let referencesViewModel: RepositoryReferencesViewModel
 	let remotesViewModel: RemotesViewModel
 	let stashesViewModel: StashesViewModel
-	let repositoryID: RepositoryTab.ID
-
-	init(
-		viewModel: WorkspaceViewModel,
-		windowViewModel: RepositoryWindowViewModel,
-		changesViewModel: ChangesViewModel,
-		operationViewModel: RepositoryOperationViewModel,
-		referencesViewModel: RepositoryReferencesViewModel,
-		remotesViewModel: RemotesViewModel,
-		stashesViewModel: StashesViewModel,
-		repositoryID: RepositoryTab.ID
-	) {
-		self.viewModel = viewModel
-		self.windowViewModel = windowViewModel
-		self.changesViewModel = changesViewModel
-		self.operationViewModel = operationViewModel
-		self.referencesViewModel = referencesViewModel
-		self.remotesViewModel = remotesViewModel
-		self.stashesViewModel = stashesViewModel
-		self.repositoryID = repositoryID
-	}
 
 	var body: some View {
 		List(selection: selectedItemBinding) {
 			RepositoryNavigationRows(
-				workspace: viewModel,
+				navigation: navigation,
 				changesViewModel: changesViewModel,
 				referencesViewModel: referencesViewModel,
 				remotesViewModel: remotesViewModel,
-				stashesViewModel: stashesViewModel,
-				repositoryID: repositoryID,
-				onCreateBranch: { referencesViewModel.didPresentNewBranch() },
-				onManageRemotes: {
-					windowViewModel.selectSidebarItem(.section(repositoryID: repositoryID, section: .remotes))
-				},
-				onManageStashes: {
-					windowViewModel.selectSidebarItem(.section(repositoryID: repositoryID, section: .stashes))
-				}
+				stashesViewModel: stashesViewModel
 			)
 		}
 		.listStyle(.sidebar)
@@ -58,22 +28,12 @@ struct RepositorySidebar: View {
 		} primaryAction: { selections in
 			performPrimaryAction(for: selections)
 		}
-		.onAppear {
-			viewModel.didPrepareSidebar(repositoryID: repositoryID)
-		}
-		.onChange(of: viewModel.repositoryURL) { _, _ in
-			viewModel.didPrepareSidebar(repositoryID: repositoryID)
-		}
 	}
 
 	private var selectedItemBinding: Binding<RepositorySidebarSelection?> {
 		Binding(
-			get: { windowViewModel.sidebarSelection },
-			set: { selection in
-				Task {
-					await windowViewModel.didSelectSidebarItem(selection)
-				}
-			}
+			get: { navigation.sidebarSelection },
+			set: { navigation.requestSidebarSelection($0) }
 		)
 	}
 
@@ -81,16 +41,12 @@ struct RepositorySidebar: View {
 	private func sidebarContextMenu(
 		for selections: Set<RepositorySidebarSelection>
 	) -> some View {
-		if selections.count == 1,
-			let selection = selections.first,
-			selection.repositoryID == repositoryID
-		{
+		if selections.count == 1, let selection = selections.first {
 			switch selection {
-			case .branch(_, let id):
+			case .branch(let id):
 				if let branch = referencesViewModel.branches.first(where: { $0.id == id }) {
 					Button("Switch to \(branch.name)", systemImage: "arrow.triangle.branch") {
-						selectBranch(branch)
-						referencesViewModel.didRequestSwitchBranch()
+						switchToBranch(branch)
 					}
 					.disabled(
 						branch.isCurrent || operationViewModel.isLoading || referencesViewModel.isLoading)
@@ -125,24 +81,24 @@ struct RepositorySidebar: View {
 					}
 					.disabled(branch.isCurrent)
 				}
-			case .stash(_, let id):
+			case .stash(let id):
 				if let stash = stashesViewModel.stashes.first(where: { $0.id == id }) {
 					Button("Apply Stash", systemImage: "arrow.down.doc") {
-						selectStash(stash)
-						stashesViewModel.didRequestApplyStash()
+						navigation.selectSidebarItem(selection)
+						stashesViewModel.didRequestApplyStash(stash)
 					}
 
 					Button("Pop Stash", systemImage: "arrow.up.doc") {
-						selectStash(stash)
-						stashesViewModel.didRequestPopStash()
+						navigation.selectSidebarItem(selection)
+						stashesViewModel.didRequestPopStash(stash)
 					}
 					Button("Apply Without Staging", systemImage: "arrow.down.doc") {
-						selectStash(stash)
-						stashesViewModel.didRequestApplyStash(restoreIndex: false)
+						navigation.selectSidebarItem(selection)
+						stashesViewModel.didRequestApplyStash(stash, restoreIndex: false)
 					}
 					Button("Apply and Remove Without Staging", systemImage: "arrow.up.doc") {
-						selectStash(stash)
-						stashesViewModel.didRequestPopStash(restoreIndex: false)
+						navigation.selectSidebarItem(selection)
+						stashesViewModel.didRequestPopStash(stash, restoreIndex: false)
 					}
 
 					Divider()
@@ -151,7 +107,7 @@ struct RepositorySidebar: View {
 						stashesViewModel.didPresentStashDrop(stash)
 					}
 				}
-			case .remoteBranch(_, let id):
+			case .remoteBranch(let id):
 				if let remoteBranch = remotesViewModel.remoteBranches.first(where: { $0.id == id }) {
 					let localBranch = localBranch(tracking: remoteBranch)
 					Button(
@@ -171,13 +127,13 @@ struct RepositorySidebar: View {
 					}
 					.disabled(remoteBranch.remoteReference == nil || remoteBranch.pushURLs.isEmpty)
 				}
-			case .tag(_, let id):
+			case .tag(let id):
 				if let tag = referencesViewModel.tags.first(where: { $0.id == id }) {
 					Button("Delete Tag…", systemImage: "trash", role: .destructive) {
 						referencesViewModel.didPresentTagDeletion(tag)
 					}
 				}
-			case .remote(_, let id):
+			case .remote(let id):
 				if let remote = remotesViewModel.remotes.first(where: { $0.id == id }) {
 					Button("Edit URLs…", systemImage: "link") {
 						remotesViewModel.didPresentEditor(remote)
@@ -199,20 +155,15 @@ struct RepositorySidebar: View {
 	private func performPrimaryAction(
 		for selections: Set<RepositorySidebarSelection>
 	) {
-		guard
-			selections.count == 1,
-			let selection = selections.first,
-			selection.repositoryID == repositoryID
-		else { return }
+		guard selections.count == 1, let selection = selections.first else { return }
 
 		switch selection {
-		case .branch(_, let id):
+		case .branch(let id):
 			guard let branch = referencesViewModel.branches.first(where: { $0.id == id }) else {
 				return
 			}
-			selectBranch(branch)
-			referencesViewModel.didRequestSwitchBranch()
-		case .remoteBranch(_, let id):
+			switchToBranch(branch)
+		case .remoteBranch(let id):
 			guard
 				let remoteBranch = remotesViewModel.remoteBranches.first(where: { $0.id == id })
 			else { return }
@@ -225,8 +176,7 @@ struct RepositorySidebar: View {
 	private func switchToRemoteBranch(_ remoteBranch: GitRemoteBranch) {
 		guard !operationViewModel.isLoading, !referencesViewModel.isLoading else { return }
 		if let localBranch = localBranch(tracking: remoteBranch) {
-			selectBranch(localBranch)
-			referencesViewModel.didRequestSwitchBranch()
+			switchToBranch(localBranch)
 		} else {
 			referencesViewModel.didRequestCreateAndSwitchBranch(from: remoteBranch)
 		}
@@ -236,17 +186,8 @@ struct RepositorySidebar: View {
 		referencesViewModel.branches.first { $0.tracks(remoteBranch) }
 	}
 
-	private func selectBranch(_ branch: GitBranch) {
-		windowViewModel.selectSidebarItem(
-			.branch(repositoryID: repositoryID, id: branch.id)
-		)
-		referencesViewModel.selectedBranchID = branch.id
-	}
-
-	private func selectStash(_ stash: GitStash) {
-		windowViewModel.selectSidebarItem(
-			.stash(repositoryID: repositoryID, id: stash.id)
-		)
-		stashesViewModel.didSelectStash(stash.id)
+	private func switchToBranch(_ branch: GitBranch) {
+		navigation.selectSidebarItem(.branch(id: branch.id))
+		referencesViewModel.didRequestSwitchBranch(branch)
 	}
 }
