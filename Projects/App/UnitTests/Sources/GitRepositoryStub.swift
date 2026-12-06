@@ -39,6 +39,7 @@ struct GitRepositoryStub: GitRepository {
 	let diffGate: GitDiffGate?
 	let mutationGate: GitDiffGate?
 	let contentGate: GitDiffGate?
+	let workingTreeErrors: ResponseSequence<GitRepositoryError?>?
 
 	init(
 		recorder: GitRepositoryRecorder? = nil,
@@ -58,7 +59,8 @@ struct GitRepositoryStub: GitRepository {
 		conflictContentResponses: ResponseSequence<GitConflictContent>? = nil,
 		diffGate: GitDiffGate? = nil,
 		mutationGate: GitDiffGate? = nil,
-		contentGate: GitDiffGate? = nil
+		contentGate: GitDiffGate? = nil,
+		workingTreeErrors: ResponseSequence<GitRepositoryError?>? = nil
 	) {
 		self.recorder = recorder
 		self.changes = changes
@@ -78,6 +80,7 @@ struct GitRepositoryStub: GitRepository {
 		self.diffGate = diffGate
 		self.mutationGate = mutationGate
 		self.contentGate = contentGate
+		self.workingTreeErrors = workingTreeErrors
 	}
 
 	func requestRepositoryRoot(at url: URL) async throws -> URL {
@@ -92,6 +95,7 @@ struct GitRepositoryStub: GitRepository {
 	}
 	func requestWorkingTreeChanges(at repositoryURL: URL) async throws -> [WorkingTreeChange] {
 		await contentGate?.enter(GitDiffGateLabel.workingTreeChanges)
+		if let error = await workingTreeErrors?.next(or: nil) { throw error }
 		return changes
 	}
 	func requestAmendChanges(at repositoryURL: URL) async throws -> [GitAmendChange] { [] }

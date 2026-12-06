@@ -74,6 +74,15 @@ struct WorkspaceDetail: View {
 				)
 			} else if viewModel.isLoadingContent {
 				LoadingStateView(title: "Loading Repository")
+			} else if let error = viewModel.initialLoadError {
+				ContentUnavailableView {
+					Label("Couldn’t Open Repository", systemImage: "folder.badge.exclamationmark")
+				} description: {
+					Text(error).textSelection(.enabled)
+				} actions: {
+					Button("Try Again", action: viewModel.didRequestRefresh)
+						.buttonStyle(.borderedProminent)
+				}
 			} else {
 				switch viewModel.selectedSection ?? .changes {
 				case .changes:

@@ -41,6 +41,7 @@ final class WorkspaceViewModel {
 	private(set) var repositoryURL: URL?
 	private(set) var isLoading = false
 	private(set) var isLoadingContent: Bool
+	private(set) var initialLoadError: String?
 	var alertMessage: String?
 
 	private let dependencies: Dependencies
@@ -162,12 +163,15 @@ final class WorkspaceViewModel {
 					at: url,
 					revalidatesSelectedContent: changesRepository && preservesContent
 				)
-			} catch is CancellationError {
-				return
 			} catch {
-				alertMessage = error.localizedDescription
+				didFailContentLoad(error, id: loadID)
 			}
 		}
+	}
+
+	func didRequestInitialLoad() {
+		guard !hasLoadedContent, !isLoading, initialLoadError == nil else { return }
+		didRequestRefresh()
 	}
 
 	func didRequestRefresh() {
@@ -178,10 +182,8 @@ final class WorkspaceViewModel {
 			defer { finishContentLoad(id: loadID) }
 			do {
 				try await requestAllContent(at: repositoryURL)
-			} catch is CancellationError {
-				return
 			} catch {
-				alertMessage = error.localizedDescription
+				didFailContentLoad(error, id: loadID)
 			}
 		}
 	}
@@ -222,8 +224,8 @@ final class WorkspaceViewModel {
 	}
 
 	private func resumeContentLoadIfNeeded() {
-		guard isVisible, isSceneActive, !hasLoadedContent, !isLoading else { return }
-		didRequestRefresh()
+		guard isVisible, isSceneActive else { return }
+		didRequestInitialLoad()
 	}
 
 	private func updateRepositoryMonitoring() {
@@ -470,6 +472,7 @@ final class WorkspaceViewModel {
 		guard self.repositoryURL == repositoryURL else { throw CancellationError() }
 		snapshotRevision += 1
 		latestSnapshot = snapshot
+		initialLoadError = nil
 		actions.distributeSnapshot(snapshot, repositoryURL, revalidatesSelectedContent)
 	}
 
@@ -480,8 +483,18 @@ final class WorkspaceViewModel {
 		isLoading = true
 		if showsLoadingState {
 			isLoadingContent = true
+			initialLoadError = nil
 		}
 		return id
+	}
+
+	private func didFailContentLoad(_ error: any Error, id: UUID) {
+		guard contentLoadID == id, !Task.isCancelled, !(error is CancellationError) else { return }
+		if hasLoadedContent {
+			alertMessage = error.localizedDescription
+		} else {
+			initialLoadError = error.localizedDescription
+		}
 	}
 
 	private func finishContentLoad(id: UUID) {

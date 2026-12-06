@@ -12,6 +12,7 @@ struct RepositoryWelcomeContainerView: View {
 	let isWorking: Bool
 	let onOpenRepository: () -> Void
 	let onOpenSavedRepository: (UUID) -> Void
+	let onRemoveSavedRepository: (UUID) -> Void
 	let onCloneRepository: (String) -> Void
 	let onCancel: () -> Void
 
@@ -38,7 +39,14 @@ struct RepositoryWelcomeContainerView: View {
 			} else {
 				List(repositories, selection: $localSelection) { repository in
 					VStack(alignment: .leading, spacing: 3) {
-						Text(repository.name).font(.headline)
+						HStack {
+							Text(repository.name).font(.headline)
+							if !repository.isAvailable {
+								Text("Unavailable")
+									.font(.caption)
+									.foregroundStyle(.secondary)
+							}
+						}
 						Text(repository.url.path)
 							.font(.caption).foregroundStyle(.secondary)
 							.lineLimit(1).truncationMode(.middle)
@@ -47,8 +55,15 @@ struct RepositoryWelcomeContainerView: View {
 					.tag(repository.id)
 				}
 				.contextMenu(forSelectionType: UUID.self) { ids in
-					if let id = ids.first, ids.count == 1 {
-						Button("Open") { openSavedRepository(id) }.disabled(isWorking)
+					if let id = ids.first, ids.count == 1,
+						let repository = repositories.first(where: { $0.id == id })
+					{
+						Button(openTitle(for: repository)) { openSavedRepository(id) }.disabled(isWorking)
+						Divider()
+						Button("Remove from Saved Repositories", systemImage: "minus.circle") {
+							onRemoveSavedRepository(id)
+						}
+						.disabled(isWorking)
 					}
 				} primaryAction: { ids in
 					if let id = ids.first, ids.count == 1 { openSavedRepository(id) }
@@ -68,17 +83,22 @@ struct RepositoryWelcomeContainerView: View {
 						ProgressView().controlSize(.small)
 						Button("Cancel", action: onCancel).keyboardShortcut(.cancelAction)
 					} else {
-						Button("Open") {
-							if let localSelection { openSavedRepository(localSelection) }
+						let selectedRepository = repositories.first { $0.id == localSelection }
+						Button(openTitle(for: selectedRepository)) {
+							if let selectedRepository { openSavedRepository(selectedRepository.id) }
 						}
 						.keyboardShortcut(.defaultAction)
-						.disabled(localSelection == nil)
+						.disabled(selectedRepository == nil)
 					}
 				}
 				.padding(12)
 			}
 			.background(.bar)
 		}
+	}
+
+	private func openTitle(for repository: SavedRepository?) -> LocalizedStringKey {
+		repository?.isAvailable == false ? "Try Again" : "Open"
 	}
 
 	private func openSavedRepository(_ id: UUID) {

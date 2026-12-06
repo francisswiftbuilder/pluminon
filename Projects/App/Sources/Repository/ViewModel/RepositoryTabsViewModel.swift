@@ -53,6 +53,20 @@ final class RepositoryTabsViewModel {
 		didChooseRepositories([url], actions: actions)
 	}
 
+	func openSavedRepository(_ id: SavedRepository.ID, actions: Actions) throws {
+		let snapshot = try dependencies.useCase.loadTabs()
+		reconcileTabs(with: snapshot.repositories)
+		guard let repository = tab(id: id)?.repository else { return }
+		guard repository.isAvailable else {
+			throw GitRepositoryError.commandFailed(
+				String(
+					localized:
+						"The folder for “\(repository.name)” is unavailable. Reconnect its drive or choose Open Local… to find the repository."
+				))
+		}
+		actions.didOpenRepository(id)
+	}
+
 	func didChooseRepositories(
 		_ urls: [URL],
 		actions: Actions
@@ -134,10 +148,13 @@ final class RepositoryTabsViewModel {
 	) -> RepositoryWindowRestoration? {
 		guard didRestoreRepositoryWindows == false else { return nil }
 		didRestoreRepositoryWindows = true
-		let primaryRepositoryID = tab(id: currentRepositoryID)?.id ?? selectedTabID ?? tabs.first?.id
+		let availableTabs = tabs.filter(\.repository.isAvailable)
+		let primaryRepositoryID =
+			availableTabs.first(where: { $0.id == currentRepositoryID })?.id
+			?? availableTabs.first(where: { $0.id == selectedTabID })?.id ?? availableTabs.first?.id
 		return RepositoryWindowRestoration(
 			primaryRepositoryID: primaryRepositoryID,
-			additionalRepositoryIDs: tabs.map(\.id).filter { $0 != primaryRepositoryID }
+			additionalRepositoryIDs: availableTabs.map(\.id).filter { $0 != primaryRepositoryID }
 		)
 	}
 
@@ -155,9 +172,9 @@ final class RepositoryTabsViewModel {
 	}
 
 	func didPrepareTab(_ id: SavedRepository.ID) {
-		guard let tab = tab(id: id), tab.hasLoadedContent == false else { return }
+		guard let tab = tab(id: id), tab.repository.isAvailable, !tab.hasLoadedContent else { return }
 		tab.hasLoadedContent = true
-		tab.workspace.viewModel.didRequestRefresh()
+		tab.workspace.viewModel.didRequestInitialLoad()
 	}
 
 	func didActivateSidebarSelection(_ selection: RepositorySidebarSelection?) {
@@ -182,9 +199,11 @@ final class RepositoryTabsViewModel {
 
 	@discardableResult
 	func didRequestRemoveRepository(_ id: SavedRepository.ID) -> SavedRepository.ID? {
-		guard tabs.contains(where: { $0.id == id }) else { return nil }
+		guard let tab = tab(id: id) else { return nil }
 		do {
 			let snapshot = try dependencies.useCase.removeRepository(id: id)
+			tab.workspace.viewModel.onDisappear()
+			tab.workspace.onDisappear()
 			reconcileTabs(with: snapshot.repositories)
 			selectedTabID = snapshot.selectedRepositoryID
 			activateSelectedTabIfNeeded()
@@ -241,6 +260,7 @@ final class RepositoryTabsViewModel {
 		guard tab.repository != repository else { return tab }
 		let changesLocation = tab.repository.url != repository.url
 		if changesLocation {
+			guard tab.hasLoadedContent else { return makeTab(repository: repository) }
 			tab.workspace.viewModel.didChooseRepository(repository.url, preservesContent: true)
 		}
 		let updatedTab = RepositoryTab(repository: repository, workspace: tab.workspace)

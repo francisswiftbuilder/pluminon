@@ -29,6 +29,30 @@ struct WorkspaceViewModelTests {
 	}
 
 	@Test
+	func initialLoadFailureRemainsVisibleUntilRetrySucceeds() async throws {
+		let message = "Repository volume is unavailable"
+		let errors = GitRepositoryStub.ResponseSequence<GitRepositoryError?>([
+			.commandFailed(message), nil,
+		])
+		let change = WorkingTreeChange(
+			path: "README.md", previousPath: nil, indexState: .unchanged, workingTreeState: .modified)
+		let workspace = makeRepositoryWorkspace(
+			repository: GitRepositoryStub(changes: [change], workingTreeErrors: errors))
+		defer { workspace.viewModel.onDisappear() }
+		workspace.viewModel.didChooseRepository(URL(fileURLWithPath: "/tmp/Retry"))
+		try await waitUntil { !workspace.viewModel.isLoading }
+
+		#expect(workspace.viewModel.initialLoadError == message)
+		#expect(workspace.viewModel.alertMessage == nil)
+
+		workspace.viewModel.didRequestRefresh()
+		#expect(workspace.viewModel.isLoadingContent)
+		try await waitUntil { !workspace.viewModel.isLoading }
+		#expect(workspace.viewModel.initialLoadError == nil)
+		#expect(workspace.changesViewModel.changes == [change])
+	}
+
+	@Test
 	func testRepositoryMonitorDoesNotRetainWorkspaceViewModel() async throws {
 		let repositoryURL = FileManager.default.temporaryDirectory.appending(
 			path: "PluminonMonitorLifetime-\(UUID().uuidString)",

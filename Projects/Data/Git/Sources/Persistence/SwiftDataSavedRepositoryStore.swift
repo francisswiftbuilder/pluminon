@@ -45,14 +45,8 @@ public final class SwiftDataSavedRepositoryStore: SavedRepositoryStore {
 	public func requestRepositories() throws -> [SavedRepository] {
 		let records = try requestRecords()
 		var occupiedPaths = Set(records.map(\.path))
-		let repositories: [SavedRepository]
-		do {
-			repositories = try records.map {
-				try requestResolveRepository($0, occupiedPaths: &occupiedPaths)
-			}
-		} catch {
-			discardUnsavedChanges()
-			throw error
+		let repositories = records.map {
+			requestResolveRepository($0, occupiedPaths: &occupiedPaths)
 		}
 		if context.hasChanges {
 			do {
@@ -105,7 +99,7 @@ public final class SwiftDataSavedRepositoryStore: SavedRepositoryStore {
 		try requestSaveContext()
 		resourceIdentifiers[record.id] = resourceIdentifier
 		var occupiedPaths = Set(records.map(\.path))
-		return try requestResolveRepository(record, occupiedPaths: &occupiedPaths)
+		return requestResolveRepository(record, occupiedPaths: &occupiedPaths)
 	}
 
 	public func requestRemoveRepository(id: UUID, selecting selectedRepositoryID: UUID?) throws {
@@ -144,49 +138,50 @@ public final class SwiftDataSavedRepositoryStore: SavedRepositoryStore {
 	private func requestResolveRepository(
 		_ record: SavedRepositoryRecord,
 		occupiedPaths: inout Set<String>
-	) throws -> SavedRepository {
+	) -> SavedRepository {
 		let resolution = requestBookmarkedURL(for: record)
-		let url =
-			resolution?.url
-			?? URL(
-				fileURLWithPath: record.path,
-				isDirectory: true
-			).standardizedFileURL
-
-		if requestIsDirectory(at: url) {
-			if let identifier = requestResourceIdentifier(for: url) {
-				if let previousIdentifier = resourceIdentifiers[record.id],
-					previousIdentifier.isEqual(identifier) == false
-				{
-					throw SavedRepositoryStoreError.bookmarkResolutionFailed
-				}
-				resourceIdentifiers[record.id] = identifier
+		let storedURL = URL(fileURLWithPath: record.path, isDirectory: true).standardizedFileURL
+		let url = resolution?.url ?? storedURL
+		let identifier = requestResourceIdentifier(for: url)
+		let matchesIdentity =
+			if let previous = resourceIdentifiers[record.id], let identifier {
+				previous.isEqual(identifier)
+			} else {
+				true
 			}
+		var isAvailable = false
+		if matchesIdentity, requestIsDirectory(at: url) {
 			if accessedURLs[record.id] != url, url.startAccessingSecurityScopedResource() {
 				accessedURLs[record.id]?.stopAccessingSecurityScopedResource()
 				accessedURLs[record.id] = url
 			}
-
-			if record.path != url.path, occupiedPaths.contains(url.path) == false {
-				occupiedPaths.insert(url.path)
-				record.path = url.path
-			}
-			if record.name != url.lastPathComponent {
-				record.name = url.lastPathComponent
-			}
-			if resolution == nil || resolution?.isStale == true {
-				if let bookmarkData = try? requestBookmarkData(for: url) {
-					record.bookmarkData = bookmarkData
+			// A disconnected volume can leave an existing, empty mount directory at the saved path.
+			isAvailable = FileManager.default.fileExists(atPath: url.appending(path: ".git").path)
+			if resolution != nil || isAvailable {
+				if let identifier { resourceIdentifiers[record.id] = identifier }
+				if record.path != url.path, !occupiedPaths.contains(url.path) {
+					occupiedPaths.insert(url.path)
+					record.path = url.path
 				}
+				if record.name != url.lastPathComponent { record.name = url.lastPathComponent }
 			}
+			if isAvailable, resolution == nil || resolution?.isStale == true,
+				let bookmarkData = try? requestBookmarkData(for: url)
+			{
+				record.bookmarkData = bookmarkData
+			}
+		}
+		if !isAvailable {
+			accessedURLs.removeValue(forKey: record.id)?.stopAccessingSecurityScopedResource()
 		}
 
 		return SavedRepository(
 			id: record.id,
 			name: record.name,
-			url: url,
+			url: matchesIdentity ? url : storedURL,
 			position: record.position,
-			isSelected: record.isSelected
+			isSelected: record.isSelected,
+			isAvailable: isAvailable
 		)
 	}
 
@@ -219,7 +214,7 @@ public final class SwiftDataSavedRepositoryStore: SavedRepositoryStore {
 		guard
 			let url = try? URL(
 				resolvingBookmarkData: data,
-				options: options,
+				options: options.union([.withoutMounting, .withoutUI]),
 				relativeTo: nil,
 				bookmarkDataIsStale: &isStale
 			)

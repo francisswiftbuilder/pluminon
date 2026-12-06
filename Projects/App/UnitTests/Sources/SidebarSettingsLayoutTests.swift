@@ -195,7 +195,8 @@ struct SidebarSettingsLayoutTests {
 			RepositoryWelcomeContainerView(
 				source: .remote, accountViewModel: account, repositories: [], isWorking: false,
 				onOpenRepository: {},
-				onOpenSavedRepository: { _ in }, onCloneRepository: { _ in }, onCancel: {}
+				onOpenSavedRepository: { _ in }, onRemoveSavedRepository: { _ in },
+				onCloneRepository: { _ in }, onCancel: {}
 			)
 			.frame(width: size.width, height: size.height)
 			.environment(\.colorScheme, colorScheme))
@@ -270,7 +271,8 @@ struct SidebarSettingsLayoutTests {
 			RepositoryWelcomeContainerView(
 				source: .remote, accountViewModel: account, repositories: [], isWorking: false,
 				onOpenRepository: {},
-				onOpenSavedRepository: { _ in }, onCloneRepository: { cloneRequests.append($0) },
+				onOpenSavedRepository: { _ in }, onRemoveSavedRepository: { _ in },
+				onCloneRepository: { cloneRequests.append($0) },
 				onCancel: {}
 			)
 			.frame(width: size.width, height: size.height))

@@ -71,6 +71,12 @@ final class NativeWindowTabCoordinator: NSObject, RepositoryWindowTabCoordinatin
 		return true
 	}
 
+	func closeRepositoryWindows(_ id: UUID) {
+		for window in registeredWindows.allObjects where repositoryIDs[ObjectIdentifier(window)] == id {
+			window.close()
+		}
+	}
+
 	func prepareForTermination() {
 		isTerminating = true
 	}
