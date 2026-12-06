@@ -136,6 +136,14 @@ struct RepositorySidebar: View {
 						selectStash(stash)
 						stashesViewModel.didRequestPopStash()
 					}
+					Button("Apply Without Staging", systemImage: "arrow.down.doc") {
+						selectStash(stash)
+						stashesViewModel.didRequestApplyStash(restoreIndex: false)
+					}
+					Button("Apply and Remove Without Staging", systemImage: "arrow.up.doc") {
+						selectStash(stash)
+						stashesViewModel.didRequestPopStash(restoreIndex: false)
+					}
 
 					Divider()
 

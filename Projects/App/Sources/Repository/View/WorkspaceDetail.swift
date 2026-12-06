@@ -122,6 +122,17 @@ struct WorkspaceDetail: View {
 		}
 		.safeAreaInset(edge: .top, spacing: 0) {
 			VStack(spacing: 0) {
+				if viewModel.selectedSection == .history || viewModel.selectedSection == .branches,
+					!viewModel.historyWarnings.isEmpty
+				{
+					Label("Some history or tags could not be loaded", systemImage: "exclamationmark.triangle")
+						.font(.caption)
+						.frame(maxWidth: .infinity, alignment: .leading)
+						.padding(8)
+						.background(.bar)
+						.help(viewModel.historyWarnings.joined(separator: "\n\n"))
+						.accessibilityHint(viewModel.historyWarnings.joined(separator: "\n"))
+				}
 				if operationViewModel.operationState.isDetached {
 					RepositoryDetachedHeadBanner(
 						viewModel: referencesViewModel

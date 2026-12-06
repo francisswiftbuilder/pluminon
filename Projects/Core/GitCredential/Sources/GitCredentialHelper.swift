@@ -46,9 +46,10 @@ public struct GitCredentialHelper: Sendable {
 		else { return nil }
 		let host =
 			["github.com", "github.com:443"].contains(rawHost.lowercased()) ? "github.com" : rawHost
+		// GitHub tokens are managed in Settings. An in-flight request can outlive a token change.
+		if host == "github.com", operation != .get { return nil }
 		let selectedAccount = try selectedGitHubAccount(for: host)
 		if host == "github.com", case .unconnected = gitHubAccount {
-			if operation == .erase { return nil }
 			throw GitHubAccountSelectionError.selectionRequired
 		}
 
@@ -63,9 +64,6 @@ public struct GitCredentialHelper: Sendable {
 			}
 			return try respondToGet(host: host, username: fields["username"])
 		case .store:
-			if let selectedAccount, fields["username"] != selectedAccount {
-				throw GitHubAccountSelectionError.accountMismatch
-			}
 			try storeCredential(
 				host: host,
 				username: fields["username"],
@@ -74,13 +72,7 @@ public struct GitCredentialHelper: Sendable {
 			)
 			return nil
 		case .erase:
-			if host == "github.com", selectedAccount == nil,
-				fields["username"]?.isEmpty != false,
-				try store.descriptors().filter({ $0.kind == .https && $0.host == host }).count > 1
-			{
-				throw GitHubAccountSelectionError.selectionRequired
-			}
-			try eraseCredentials(host: host, username: selectedAccount ?? fields["username"])
+			try eraseCredentials(host: host, username: fields["username"])
 			return nil
 		}
 	}

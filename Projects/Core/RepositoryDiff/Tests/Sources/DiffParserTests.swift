@@ -5,8 +5,8 @@ import Testing
 @testable import CoreRepositoryDiff
 
 struct DiffParserTests {
-	@Test
-	func testDiffParserPairsReplacementLinesWithSourceCoordinates() throws {
+	@Test(arguments: ["\n", "\r\n"])
+	func testDiffParserPairsReplacementLinesWithSourceCoordinates(fileLineEnding: String) throws {
 		let diff = """
 			diff --git a/tracked.txt b/tracked.txt
 			--- a/tracked.txt
@@ -18,7 +18,9 @@ struct DiffParserTests {
 			 three
 			"""
 
-		let lines = DiffParser.parse(diff)
+		let source = diff.split(separator: "\n", omittingEmptySubsequences: false).enumerated()
+			.map { index, line in String(line) + (index < 4 ? "\n" : fileLineEnding) }.joined()
+		let lines = DiffParser.parse(source)
 		let deletion = try #require(lines.first { $0.kind == .deletion })
 		let addition = try #require(lines.first { $0.kind == .addition })
 

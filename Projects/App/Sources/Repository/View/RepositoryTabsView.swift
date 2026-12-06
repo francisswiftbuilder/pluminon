@@ -55,6 +55,7 @@ struct RepositoryTabsView: View {
 					status: activityDescription ?? workspaceToolbar?.idleStatusDescription,
 					isWorking: activityDescription != nil
 				)
+				.id(title)
 				.padding(.leading, 8)
 			}
 			.sharedBackgroundVisibility(.hidden)
@@ -113,7 +114,9 @@ struct RepositoryTabsView: View {
 			.truncationMode(.middle)
 			.frame(maxWidth: 240, alignment: .leading)
 		}
-		.accessibilityElement(children: .combine)
+		.accessibilityElement(children: .ignore)
+		.accessibilityLabel(Text(title))
+		.accessibilityValue(Text(status ?? ""))
 		.accessibilityAddTraits(.isHeader)
 	}
 

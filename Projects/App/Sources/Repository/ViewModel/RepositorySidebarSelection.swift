@@ -20,4 +20,13 @@ enum RepositorySidebarSelection: Hashable {
 			return repositoryID
 		}
 	}
+
+	var destinationSection: WorkspaceSection {
+		switch self {
+		case .section(_, let section): section
+		case .branch, .remoteBranch, .tag: .history
+		case .remote: .remotes
+		case .stash: .stashes
+		}
+	}
 }

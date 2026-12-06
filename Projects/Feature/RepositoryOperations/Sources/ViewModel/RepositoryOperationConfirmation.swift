@@ -20,6 +20,7 @@ enum RepositoryOperationConfirmation {
 				return
 					"The in-progress \(operationDisplayName(operation).lowercased()) and its current resolution work will be discarded."
 			case .skip:
+				if operation == .applyMailbox { return "The current patch will be skipped." }
 				return
 					"The current commit will be omitted from the in-progress \(operationDisplayName(operation).lowercased())."
 			case .continue:
@@ -45,7 +46,7 @@ enum RepositoryOperationConfirmation {
 	) -> String {
 		switch action {
 		case .continue: return "Continue \(operationDisplayName(operation))"
-		case .skip: return "Skip Commit"
+		case .skip: return operation == .applyMailbox ? "Skip Patch" : "Skip Commit"
 		case .abort: return "Abort \(operationDisplayName(operation))"
 		}
 	}
@@ -54,6 +55,7 @@ enum RepositoryOperationConfirmation {
 		switch operation {
 		case .merge: return "Merge"
 		case .rebase: return "Rebase"
+		case .applyMailbox: return "Patch Application"
 		case .cherryPick: return "Cherry-pick"
 		case .revert: return "Revert"
 		}

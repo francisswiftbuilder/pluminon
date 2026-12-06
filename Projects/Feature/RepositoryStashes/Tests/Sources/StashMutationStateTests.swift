@@ -44,12 +44,12 @@ struct StashMutationStateTests {
 			return try await mutate(at: repositoryURL)
 		}
 		func setResult(_ value: RepositoryStashMutationResult) { self.value = value }
-		func applyStash(_ stash: GitStash, at repositoryURL: URL) async throws
+		func applyStash(_ stash: GitStash, restoreIndex: Bool, at repositoryURL: URL) async throws
 			-> RepositoryStashMutationResult
 		{
 			try await mutate(at: repositoryURL)
 		}
-		func popStash(_ stash: GitStash, at repositoryURL: URL) async throws
+		func popStash(_ stash: GitStash, restoreIndex: Bool, at repositoryURL: URL) async throws
 			-> RepositoryStashMutationResult
 		{
 			try await mutate(at: repositoryURL)

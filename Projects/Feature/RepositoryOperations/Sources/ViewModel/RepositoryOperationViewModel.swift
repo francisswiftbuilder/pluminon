@@ -115,6 +115,9 @@ public final class RepositoryOperationViewModel {
 
 	public func apply(_ snapshot: RepositorySnapshot) {
 		currentBranch = snapshot.branches.first(where: \.isCurrent)
+		if operationState.operation != snapshot.operationState.operation {
+			mutationErrorMessage = nil
+		}
 		if operationState != snapshot.operationState {
 			operationState = snapshot.operationState
 		}

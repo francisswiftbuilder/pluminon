@@ -35,7 +35,9 @@ struct OperationsUseCaseStub: RepositoryOperationsUseCase {
 		expecting expectedContents: String,
 		at repositoryURL: URL
 	) async throws -> RepositorySnapshot { fatalError() }
-	func markResolved(path: String, at repositoryURL: URL) async throws -> RepositorySnapshot {
+	func markResolved(
+		_ conflict: GitConflict, expecting content: GitConflictContent, at repositoryURL: URL
+	) async throws -> RepositorySnapshot {
 		fatalError()
 	}
 	func perform(

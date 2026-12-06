@@ -100,6 +100,7 @@ public final class RepositorySyncViewModel {
 	@ObservationIgnored private var networkTask: Task<Void, Never>?
 	@ObservationIgnored private var automaticFetchTask: Task<Void, Never>?
 	private var isAutomaticFetch = false
+	public private(set) var isCancelling = false
 	private var forcePushContext: (repositoryURL: URL, branch: GitBranch, remotes: [GitRemote])?
 	private var activeNetworkRequestID: Int?
 	private var networkRequestSequence = 0
@@ -129,12 +130,13 @@ public final class RepositorySyncViewModel {
 		isLoading && !isAutomaticFetch
 	}
 
-	public var canFetch: Bool { !isLoading && !remotes.isEmpty }
+	var canStartManualOperation: Bool { !isLoading || isAutomaticFetch }
+	public var canFetch: Bool { canStartManualOperation && !remotes.isEmpty }
 	public var canPull: Bool {
-		!isLoading && operationState.isIdle && !operationState.isDetached
+		canStartManualOperation && operationState.isIdle && !operationState.isDetached
 			&& currentBranch?.upstream != nil
 	}
-	public var canPush: Bool { !isLoading && pushAction != .unavailable }
+	public var canPush: Bool { canStartManualOperation && pushAction != .unavailable }
 	public var pushRemoteChoices: [String] {
 		if case .chooseRemote(let names, _) = pushAction { return names }
 		return []
@@ -171,6 +173,7 @@ public final class RepositorySyncViewModel {
 		pendingPullDivergence = nil
 		pendingConfirmation = nil
 		activity = nil
+		isCancelling = false
 		currentBranch = nil
 		operationState = .normal
 		state = .empty
@@ -184,6 +187,7 @@ public final class RepositorySyncViewModel {
 		networkTask = nil
 		activeNetworkRequestID = nil
 		activity = nil
+		isCancelling = false
 		isAutomaticFetch = false
 	}
 
@@ -231,11 +235,13 @@ public final class RepositorySyncViewModel {
 			let currentBranch,
 			canPull
 		else { return }
-		networkTask?.cancel()
+		let previousTask = networkTask
+		previousTask?.cancel()
 		let requestID = beginNetworkRequest(activity: .pull(currentBranch.name))
 		let referencesUseCase = dependencies.referencesUseCase
 		networkTask = Task { [weak self] in
 			defer { self?.finishNetworkRequest(id: requestID) }
+			await previousTask?.value
 			do {
 				try Task.checkCancellation()
 				let preparation = try await referencesUseCase.preparePull(
@@ -285,7 +291,9 @@ public final class RepositorySyncViewModel {
 	}
 
 	public func didRequestCancelOperation() {
-		networkTask?.cancel()
+		guard let networkTask, !isCancelling else { return }
+		isCancelling = true
+		networkTask.cancel()
 	}
 
 	public func didRequestFetchAll() {
@@ -331,7 +339,7 @@ public final class RepositorySyncViewModel {
 	}
 
 	public func didPresentForcePushConfirmation(remoteName: String? = nil) {
-		guard !isLoading, pushAction != .unavailable, let currentBranch,
+		guard canStartManualOperation, pushAction != .unavailable, let currentBranch,
 			let repositoryURL = dependencies.repositoryURL()
 		else { return }
 		forcePushContext = (repositoryURL, currentBranch, remotes)
@@ -411,12 +419,15 @@ public final class RepositorySyncViewModel {
 		isAutomatic: Bool = false,
 		_ operation: @escaping @MainActor () async throws -> RepositoryReferenceMutationResult
 	) {
-		guard !isLoading, let expectedRepositoryURL = dependencies.repositoryURL() else { return }
-		networkTask?.cancel()
-		let requestID = beginNetworkRequest(activity: activity)
-		isAutomaticFetch = isAutomatic
+		guard isAutomatic ? !isLoading : canStartManualOperation,
+			let expectedRepositoryURL = dependencies.repositoryURL()
+		else { return }
+		let previousTask = networkTask
+		previousTask?.cancel()
+		let requestID = beginNetworkRequest(activity: activity, isAutomatic: isAutomatic)
 		networkTask = Task { [weak self] in
 			defer { self?.finishNetworkRequest(id: requestID) }
+			await previousTask?.value
 			do {
 				try Task.checkCancellation()
 				let result = try await operation()
@@ -450,10 +461,12 @@ public final class RepositorySyncViewModel {
 		}
 	}
 
-	private func beginNetworkRequest(activity: Activity) -> Int {
+	private func beginNetworkRequest(activity: Activity, isAutomatic: Bool = false) -> Int {
 		networkRequestSequence += 1
 		activeNetworkRequestID = networkRequestSequence
 		self.activity = activity
+		isAutomaticFetch = isAutomatic
+		isCancelling = false
 		return networkRequestSequence
 	}
 
@@ -462,6 +475,7 @@ public final class RepositorySyncViewModel {
 		networkTask = nil
 		activeNetworkRequestID = nil
 		activity = nil
+		isCancelling = false
 		isAutomaticFetch = false
 	}
 

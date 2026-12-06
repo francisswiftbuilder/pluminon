@@ -58,7 +58,9 @@ public protocol RepositoryChangesUseCase: Sendable {
 		-> GitDiscardContext
 	func discard(_ context: GitDiscardContext, at repositoryURL: URL) async throws
 		-> RepositorySnapshot
-	func commit(subject: String, body: String, amend: Bool, at repositoryURL: URL) async throws
+	func commit(subject: String, body: String, amending branch: GitBranch?, at repositoryURL: URL)
+		async throws
 		-> RepositorySnapshot
-	func amendWithoutEditingMessage(at repositoryURL: URL) async throws -> RepositorySnapshot
+	func amendWithoutEditingMessage(expecting branch: GitBranch, at repositoryURL: URL) async throws
+		-> RepositorySnapshot
 }

@@ -9,7 +9,7 @@ public protocol GitRepository: Sendable {
 		at repositoryURL: URL
 	) async throws -> [WorkingTreeChange]
 	func requestAmendChanges(at repositoryURL: URL) async throws -> [GitAmendChange]
-	func requestCommitHistory(at repositoryURL: URL) async throws -> [GitCommit]
+	func requestCommitHistory(at repositoryURL: URL, includingTags: Bool) async throws -> [GitCommit]
 	func requestCommitDiff(
 		for commit: GitCommit,
 		options: GitDiffOptions,
@@ -81,8 +81,11 @@ public protocol GitRepository: Sendable {
 		-> GitDiscardContext
 	func requestDiscard(_ context: GitDiscardContext, at repositoryURL: URL) async throws
 	func requestUnstageFromAmend(change: GitAmendChange, at repositoryURL: URL) async throws
-	func requestCommit(subject: String, body: String, amend: Bool, at repositoryURL: URL) async throws
-	func requestAmendWithoutEditingMessage(at repositoryURL: URL) async throws
+	func requestCommit(
+		subject: String, body: String, amending branch: GitBranch?, at repositoryURL: URL)
+		async throws
+	func requestAmendWithoutEditingMessage(expecting branch: GitBranch, at repositoryURL: URL)
+		async throws
 	func requestSwitchBranch(named name: String, at repositoryURL: URL) async throws
 	func requestCreateBranch(named name: String, at repositoryURL: URL) async throws
 	func requestCreateBranch(
@@ -127,7 +130,9 @@ public protocol GitRepository: Sendable {
 		expecting expectedContents: String,
 		at repositoryURL: URL
 	) async throws
-	func requestMarkConflictResolved(path: String, at repositoryURL: URL) async throws
+	func requestMarkConflictResolved(
+		_ conflict: GitConflict, expecting content: GitConflictContent, at repositoryURL: URL
+	) async throws
 	func requestPerformOperationAction(
 		_ action: RepositoryOperationAction,
 		for operation: RepositoryOperationKind,
@@ -149,9 +154,13 @@ public protocol GitRepository: Sendable {
 		includeUntracked: Bool,
 		at repositoryURL: URL
 	) async throws -> RepositoryStashOutcome
-	@discardableResult func requestApplyStash(_ stash: GitStash, at repositoryURL: URL) async throws
+	@discardableResult func requestApplyStash(
+		_ stash: GitStash, restoreIndex: Bool, at repositoryURL: URL
+	) async throws
 		-> RepositoryStashOutcome
-	@discardableResult func requestPopStash(_ stash: GitStash, at repositoryURL: URL) async throws
+	@discardableResult func requestPopStash(
+		_ stash: GitStash, restoreIndex: Bool, at repositoryURL: URL
+	) async throws
 		-> RepositoryStashOutcome
 	@discardableResult func requestDropStash(_ stash: GitStash, at repositoryURL: URL) async throws
 		-> RepositoryStashOutcome

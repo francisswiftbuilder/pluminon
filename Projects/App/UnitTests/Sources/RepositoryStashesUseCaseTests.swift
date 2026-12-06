@@ -95,6 +95,30 @@ struct RepositoryStashesUseCaseTests {
 				== "saved\n")
 	}
 
+	@Test
+	func oneMissingTagObjectDoesNotBlockChangesOrCommitRefresh() async throws {
+		let context = try makeContext()
+		let tag = context.url.appending(path: ".git/refs/tags/old-release")
+		try Data("1111111111111111111111111111111111111111\n".utf8).write(to: tag)
+		let tracked = context.url.appending(path: "tracked.txt")
+		try Data("updated\n".utf8).write(to: tracked)
+		let content = DefaultRepositoryContentUseCase(repository: context.repository)
+		let before = try await content.loadSnapshot(at: context.url)
+		#expect(before.historyWarning != nil)
+		#expect(before.tagsWarning != nil)
+		#expect(before.changes.map(\.path) == ["tracked.txt"])
+		#expect(before.commits.count == 1)
+		#expect(!before.branches.isEmpty)
+
+		let changes = DefaultRepositoryChangesUseCase(repository: context.repository, content: content)
+		_ = try await changes.stage(before.changes, at: context.url)
+		let after = try await changes.commit(
+			subject: "Update", body: "", amending: nil, at: context.url)
+		#expect(after.changes.isEmpty)
+		#expect(after.commits.first?.subject == "Update")
+		#expect(after.tagsWarning != nil)
+	}
+
 	private func makeContext() throws -> Context {
 		let url = FileManager.default.temporaryDirectory.appending(
 			path: "PluminonStashesUseCase-\(UUID().uuidString)")

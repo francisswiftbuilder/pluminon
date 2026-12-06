@@ -73,23 +73,24 @@ struct GitCredentialHelperTests {
 	}
 
 	@Test
-	func rejectingACredentialRemovesOnlyTheOperationAccount() throws {
+	func rejectingAnOlderTokenDoesNotDeleteItsReplacement() throws {
 		let store = makeTestCredentialStore()
 		let first = GitCredentialDescriptor(kind: .https, host: "github.com", account: "alice")
 		let selected = GitCredentialDescriptor(kind: .https, host: "github.com", account: "zoe")
 		try store.save(secret: "alice-token", for: first)
 		try store.save(secret: "zoe-token", for: selected)
 		let helper = try GitCredentialHelper(store: store).selectingGitHubAccount(selected.account)
+		let input = "protocol=https\nhost=github.com\nusername=zoe\n"
+		#expect(
+			try helper.handle(operation: .get, input: input, operationID: nil)?.contains("zoe-token")
+				== true)
+		try store.save(secret: "replacement-token", for: selected)
 
 		_ = try helper.handle(
-			operation: .erase, input: "protocol=https\nhost=github.com\n\n", operationID: nil)
+			operation: .erase, input: input + "password=zoe-token\n\n", operationID: nil)
 
 		#expect(try store.secret(for: first) == "alice-token")
-		#expect(try store.secret(for: selected) == nil)
-		#expect(throws: GitHubAccountSelectionError.self) {
-			try helper.handle(
-				operation: .get, input: "protocol=https\nhost=github.com\n\n", operationID: nil)
-		}
+		#expect(try store.secret(for: selected) == "replacement-token")
 	}
 
 	@Test
@@ -101,32 +102,31 @@ struct GitCredentialHelperTests {
 				for: GitCredentialDescriptor(kind: .https, host: "github.com", account: account))
 		}
 
-		#expect(throws: GitHubAccountSelectionError.self) {
+		#expect(
 			try GitCredentialHelper(store: store).handle(
-				operation: .erase, input: "protocol=https\nhost=github.com\n\n", operationID: nil)
-		}
+				operation: .erase, input: "protocol=https\nhost=github.com\n\n", operationID: nil) == nil)
 		#expect(try store.descriptors().count == 2)
 	}
 
-	@Test
-	func storingAMismatchedUsernameCannotReplaceEitherSavedToken() throws {
+	@Test(arguments: [false, true])
+	func aSuccessfulOldGitHubRequestCannotUndoAccountChanges(signOut: Bool) throws {
 		let store = makeTestCredentialStore()
-		let first = GitCredentialDescriptor(kind: .https, host: "github.com", account: "alice")
-		let selected = GitCredentialDescriptor(kind: .https, host: "github.com", account: "zoe")
-		try store.save(secret: "alice-token", for: first)
-		try store.save(secret: "zoe-token", for: selected)
-		let helper = try GitCredentialHelper(store: store).selectingGitHubAccount(selected.account)
-		let operationID = UUID().uuidString
-
-		#expect(throws: GitHubAccountSelectionError.self) {
-			try helper.handle(
-				operation: .store,
-				input: "protocol=https\nhost=github.com\nusername=alice\npassword=replacement\n\n",
-				operationID: operationID)
+		let descriptor = GitCredentialDescriptor(kind: .https, host: "github.com", account: "zoe")
+		try store.save(secret: "old-token", for: descriptor)
+		let helper = try GitCredentialHelper(store: store).selectingGitHubAccount(descriptor.account)
+		let input = "protocol=https\nhost=github.com\nusername=zoe\n"
+		#expect(
+			try helper.handle(operation: .get, input: input, operationID: nil)?.contains("old-token")
+				== true)
+		if signOut {
+			try store.delete(descriptor)
+		} else {
+			try store.save(secret: "new-token", for: descriptor)
 		}
-		try store.commitPending(operationID: operationID)
-		#expect(try store.secret(for: first) == "alice-token")
-		#expect(try store.secret(for: selected) == "zoe-token")
+		_ = try helper.handle(
+			operation: .store, input: input + "password=old-token\n\n", operationID: "old")
+		try store.commitPending(operationID: "old")
+		#expect(try store.secret(for: descriptor) == (signOut ? nil : "new-token"))
 	}
 
 	@Test(arguments: ["github.com", "GitHub.com", "github.com:443", "GitHub.com:443"])
@@ -182,13 +182,13 @@ struct GitCredentialHelperTests {
 		let decisionStore = GitCredentialSaveDecisionStore(
 			suiteName: "Pluminon.Tests.\(UUID().uuidString)")
 		let helper = GitCredentialHelper(store: store, decisionStore: decisionStore)
-		let descriptor = GitCredentialDescriptor(kind: .https, host: "github.com", account: "pluminon")
+		let descriptor = GitCredentialDescriptor(kind: .https, host: "example.com", account: "pluminon")
 		defer { try? store.deleteAll() }
 
 		decisionStore.setShouldSave(true, operationID: "operation")
 		_ = try helper.handle(
 			operation: .store,
-			input: "protocol=https\nhost=github.com\nusername=pluminon\npassword=token\n",
+			input: "protocol=https\nhost=example.com\nusername=pluminon\npassword=token\n",
 			operationID: "operation"
 		)
 
@@ -205,8 +205,8 @@ struct GitCredentialHelperTests {
 		let decisionStore = GitCredentialSaveDecisionStore(
 			suiteName: "Pluminon.Tests.\(UUID().uuidString)")
 		let helper = GitCredentialHelper(store: store, decisionStore: decisionStore)
-		let descriptor = GitCredentialDescriptor(kind: .https, host: "github.com", account: "pluminon")
-		let input = "protocol=https\nhost=github.com\nusername=pluminon\npassword=token\n"
+		let descriptor = GitCredentialDescriptor(kind: .https, host: "example.com", account: "pluminon")
+		let input = "protocol=https\nhost=example.com\nusername=pluminon\npassword=token\n"
 		defer { try? store.deleteAll() }
 
 		decisionStore.setShouldSave(false, operationID: "declined")
@@ -222,20 +222,20 @@ struct GitCredentialHelperTests {
 	}
 
 	@Test
-	func getReturnsStoredCredentialAndEraseRemovesIt() throws {
+	func eraseStillClearsCredentialsForOtherHTTPSHosts() throws {
 		let store = makeTestCredentialStore()
 		let helper = GitCredentialHelper(
 			store: store,
 			decisionStore: GitCredentialSaveDecisionStore(
 				suiteName: "Pluminon.Tests.\(UUID().uuidString)")
 		)
-		let descriptor = GitCredentialDescriptor(kind: .https, host: "github.com", account: "pluminon")
+		let descriptor = GitCredentialDescriptor(kind: .https, host: "example.com", account: "pluminon")
 		defer { try? store.deleteAll() }
 		try store.save(secret: "token", for: descriptor)
 
 		let response = try helper.handle(
 			operation: .get,
-			input: "protocol=https\nhost=github.com\n",
+			input: "protocol=https\nhost=example.com\n",
 			operationID: "operation"
 		)
 
@@ -243,7 +243,7 @@ struct GitCredentialHelperTests {
 
 		_ = try helper.handle(
 			operation: .erase,
-			input: "protocol=https\nhost=github.com\n",
+			input: "protocol=https\nhost=example.com\n",
 			operationID: "operation"
 		)
 

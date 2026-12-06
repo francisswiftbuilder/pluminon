@@ -1,3 +1,4 @@
+import CryptoKit
 import DomainGitInterface
 import Foundation
 
@@ -36,7 +37,7 @@ public struct LocalGitRepository: GitCommitPlanningRepository, GitRepository {
 				arguments: ["rev-parse", "--show-toplevel"],
 				at: url
 			)
-			let path = result.standardOutput.trimmingCharacters(in: .whitespacesAndNewlines)
+			let path = try gitPath(from: result.standardOutputData)
 			guard !path.isEmpty else { throw GitRepositoryError.invalidRepository }
 			return URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL
 		} catch is CancellationError {
@@ -170,19 +171,20 @@ public struct LocalGitRepository: GitCommitPlanningRepository, GitRepository {
 		return GitOutputParser.parseAmendChanges(result.standardOutput)
 	}
 
-	public func requestCommitHistory(at repositoryURL: URL) async throws -> [GitCommit] {
+	public func requestCommitHistory(at repositoryURL: URL, includingTags: Bool = true) async throws
+		-> [GitCommit]
+	{
 		let format =
 			"%H%x1f%h%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%cn%x1f%ce%x1f%cI%x1f%D%x1f%s%x1f%b%x1e"
 		let head = try await requestHeadHash(at: repositoryURL)
+		let refs = ["--branches", "--remotes"] + (includingTags ? ["--tags"] : [])
 		do {
 			let result = try await runner.requestRun(
 				arguments: [
 					"log",
 					"--no-show-signature",
 					"--no-notes",
-					"--branches",
-					"--remotes",
-					"--tags",
+				] + refs + [
 					"--topo-order",
 					"--pretty=format:\(format)",
 				] + [head].compactMap { $0 } + ["--"],
@@ -269,50 +271,30 @@ public struct LocalGitRepository: GitCommitPlanningRepository, GitRepository {
 			at: repositoryURL,
 			environment: ["GIT_OPTIONAL_LOCKS": "0"]
 		)
-		async let markerResult = runner.requestRun(
-			arguments: [
-				"rev-parse",
-				"--git-path",
-				"MERGE_HEAD",
-				"--git-path",
-				"rebase-merge",
-				"--git-path",
-				"rebase-apply",
-				"--git-path",
-				"CHERRY_PICK_HEAD",
-				"--git-path",
-				"REVERT_HEAD",
-			],
-			at: repositoryURL
-		)
-
-		let results = try await (statusResult, markerResult)
-		let statusRecords = results.0.standardOutput.split(separator: "\0").map(String.init)
-		let conflicts = GitOutputParser.parseConflicts(results.0.standardOutput)
-
-		let markerPaths = results.1.standardOutput.split(whereSeparator: \.isNewline).map(String.init)
-		guard markerPaths.count == 5 else { throw GitRepositoryError.invalidOutput }
-		let markerExists = markerPaths.map { markerPath in
-			FileManager.default.fileExists(atPath: resolvedGitPath(markerPath, at: repositoryURL).path)
+		async let gitDirectory = requestWorktreeGitDirectory(at: repositoryURL)
+		let (status, directory) = try await (statusResult, gitDirectory)
+		let statusRecords = status.standardOutput.split(separator: "\0")
+		let conflicts = GitOutputParser.parseConflicts(status.standardOutput)
+		func exists(_ name: String) -> Bool {
+			FileManager.default.fileExists(atPath: directory.appending(path: name).path)
 		}
 
 		let head: RepositoryHeadState =
 			statusRecords.contains("# branch.head (detached)") ? .detached : .attached
 		let operation: RepositoryOperation?
-		if markerExists[0] {
+		if exists("MERGE_HEAD") {
 			operation = RepositoryOperation(kind: .merge)
-		} else if markerExists[1] || markerExists[2] {
+		} else if let rebaseDirectory = rebaseDirectory(in: directory) {
+			let isApplyingMailbox =
+				rebaseDirectory.lastPathComponent == "rebase-apply"
+				&& exists("rebase-apply/applying")
 			operation = RepositoryOperation(
-				kind: .rebase,
-				progress: requestRebaseProgress(
-					at: markerExists[1]
-						? resolvedGitPath(markerPaths[1], at: repositoryURL)
-						: resolvedGitPath(markerPaths[2], at: repositoryURL)
-				)
+				kind: isApplyingMailbox ? .applyMailbox : .rebase,
+				progress: requestRebaseProgress(at: rebaseDirectory)
 			)
-		} else if markerExists[3] {
+		} else if exists("CHERRY_PICK_HEAD") || firstSequencerAction(in: directory) == "pick" {
 			operation = RepositoryOperation(kind: .cherryPick)
-		} else if markerExists[4] {
+		} else if exists("REVERT_HEAD") || firstSequencerAction(in: directory) == "revert" {
 			operation = RepositoryOperation(kind: .revert)
 		} else {
 			operation = nil
@@ -849,13 +831,18 @@ public struct LocalGitRepository: GitCommitPlanningRepository, GitRepository {
 		.commandFailed("The conflict has changed. Review the current file before resolving it.")
 	}
 
-	private func conflictWorkingTreeData(path: String, in directory: URL) throws -> Data? {
+	private func conflictFileURL(path: String, in directory: URL) throws -> URL {
 		let root = directory.resolvingSymlinksInPath().standardizedFileURL
 		let url = root.appending(path: path).standardizedFileURL
 		let parent = url.deletingLastPathComponent().resolvingSymlinksInPath()
 		guard url.path.hasPrefix(root.path + "/"),
 			parent.path == root.path || parent.path.hasPrefix(root.path + "/")
 		else { throw GitRepositoryError.invalidFilePath }
+		return url
+	}
+
+	private func conflictWorkingTreeData(path: String, in directory: URL) throws -> Data? {
+		let url = try conflictFileURL(path: path, in: directory)
 		do {
 			let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
 			switch attributes[.type] as? FileAttributeType {
@@ -877,6 +864,24 @@ public struct LocalGitRepository: GitCommitPlanningRepository, GitRepository {
 			where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile
 		{
 			return nil
+		}
+	}
+
+	private func conflictWorkingTreePreview(path: String, in directory: URL) throws -> (
+		data: Data?, digest: Data?
+	) {
+		do {
+			return (try conflictWorkingTreeData(path: path, in: directory), nil)
+		} catch GitRepositoryError.fileTooLarge {
+			let url = try conflictFileURL(path: path, in: directory)
+			let file = try FileHandle(forReadingFrom: url)
+			defer { try? file.close() }
+			var digest = SHA256()
+			while let bytes = try file.read(upToCount: 1024 * 1024), !bytes.isEmpty {
+				try Task.checkCancellation()
+				digest.update(data: bytes)
+			}
+			return (nil, Data(digest.finalize()))
 		}
 	}
 
@@ -909,18 +914,18 @@ public struct LocalGitRepository: GitCommitPlanningRepository, GitRepository {
 	public func requestCommit(
 		subject: String,
 		body: String,
-		amend: Bool,
+		amending branch: GitBranch? = nil,
 		at repositoryURL: URL
 	) async throws {
 		try await requestMutation(at: repositoryURL) {
-			var arguments = ["commit"]
-			if amend {
-				arguments.append("--amend")
-			}
-			arguments.append(contentsOf: ["--file", "-"])
 			let message = body.isEmpty ? subject : "\(subject)\n\n\(body)"
+			if let branch {
+				try await requestCheckedAmend(
+					["--file", "-"], expecting: branch, at: repositoryURL, message: message)
+				return
+			}
 			_ = try await runner.requestRun(
-				arguments: arguments,
+				arguments: ["commit", "--file", "-"],
 				at: repositoryURL,
 				standardInput: message
 			)
@@ -1040,14 +1045,54 @@ public struct LocalGitRepository: GitCommitPlanningRepository, GitRepository {
 		return reference.hasPrefix("refs/heads/") ? reference : nil
 	}
 
-	public func requestAmendWithoutEditingMessage(at repositoryURL: URL) async throws {
+	public func requestAmendWithoutEditingMessage(expecting branch: GitBranch, at repositoryURL: URL)
+		async throws
+	{
 		try await requestMutation(at: repositoryURL) {
-			_ = try await runner.requestRun(
-				arguments: ["commit", "--amend", "--no-edit"],
-				at: repositoryURL,
-				environment: operationEnvironment
-			)
+			try await requestCheckedAmend(["--no-edit"], expecting: branch, at: repositoryURL)
 		}
+	}
+
+	private func requestCheckedAmend(
+		_ options: [String], expecting branch: GitBranch, at repositoryURL: URL, message: String? = nil
+	) async throws {
+		try await requestEnsureIdle(at: repositoryURL)
+		try await requestValidateCurrentBranch(branch, at: repositoryURL)
+		let hook = "pluminon-amend-\(UUID().uuidString)"
+		// The prepared transaction exposes the actual locked ref and old object ID. A checkout
+		// to another branch at the same commit must not redirect the amend.
+		let script = #"""
+			[ "$PPID" = "$PLUMINON_PARENT_PROCESS_IDENTIFIER" ] && [ "$3" = prepared ] || exit 0
+			while IFS=' ' read -r previous next reference; do
+			  case "$reference" in
+			    HEAD) reference=$(git symbolic-ref --quiet HEAD) || reference= ;;
+			    refs/heads/*) ;;
+			    *) continue ;;
+			  esac
+			  if [ "$reference" != "$1" ] || [ "$previous" != "$2" ]; then
+			    printf '%s\n' 'The current branch or HEAD changed. Review the last commit and try again.' >&2
+			    exit 1
+			  fi
+			done
+			"""#
+		func quoted(_ value: String) -> String {
+			"'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+		}
+		let command =
+			"exec /bin/sh -c \(quoted(script)) pluminon-amend \(quoted("refs/heads/" + branch.name)) \(quoted(branch.hash))"
+		let config = [
+			"-c", "hook.\(hook).event=reference-transaction", "-c", "hook.\(hook).command=\(command)",
+		]
+		let hooks = try await runner.requestRun(
+			arguments: config + ["hook", "list", "-z", "reference-transaction"],
+			at: repositoryURL, acceptedTerminationStatuses: [0, 1, 129])
+		guard hooks.standardOutput.split(separator: "\0").contains(Substring(hook)) else {
+			throw GitRepositoryError.commandFailed(
+				"The Git runtime could not verify the amend target. Update Pluminon and retry.")
+		}
+		_ = try await runner.requestRun(
+			arguments: config + ["commit", "--amend"] + options,
+			at: repositoryURL, standardInput: message, environment: operationEnvironment)
 	}
 
 	public func requestSwitchBranch(named name: String, at repositoryURL: URL) async throws {
@@ -1302,16 +1347,30 @@ public struct LocalGitRepository: GitCommitPlanningRepository, GitRepository {
 
 	private func requestMerge(reference: String, at repositoryURL: URL) async throws {
 		try await requestEnsureIdle(at: repositoryURL)
+		let target = try await requestCommitObject(reference, at: repositoryURL)
+		let untracked = try await requestUntrackedPaths(at: repositoryURL)
+		if !untracked.isEmpty {
+			for base in try await requestMergeBases("HEAD", target, at: repositoryURL) {
+				let inferred = try await requestIntegrationRenamePaths(
+					base: base, current: "HEAD", incoming: target, at: repositoryURL)
+				try protectUntrackedPaths(
+					untracked, destinations: inferred, operation: "Merge", at: repositoryURL)
+			}
+		}
+		let branchPrefix = "refs/heads/"
+		let message =
+			reference.hasPrefix(branchPrefix)
+			? ["-m", "Merge branch '\(reference.dropFirst(branchPrefix.count))'"] : []
 		do {
 			_ = try await runner.requestRun(
-				arguments: ["merge", "--no-edit", "--", reference],
+				arguments: ["merge", "--no-edit", "--no-overwrite-ignore"] + message + ["--", target],
 				at: repositoryURL, allowsLFSDownloads: true
 			)
 		} catch is CancellationError {
 			throw CancellationError()
 		} catch {
 			let operationState = try? await requestOperationState(at: repositoryURL)
-			guard operationState?.operation?.kind == .merge || operationState?.hasConflicts == true else {
+			guard operationState?.operation?.kind == .merge, operationState?.hasConflicts == true else {
 				throw error
 			}
 		}
@@ -1329,11 +1388,221 @@ public struct LocalGitRepository: GitCommitPlanningRepository, GitRepository {
 
 	private func requestRebase(reference: String, at repositoryURL: URL) async throws {
 		try await requestEnsureIdle(at: repositoryURL)
+		let upstream = try await requestCommitObject(reference, at: repositoryURL)
+		let ancestor = try await runner.requestRun(
+			arguments: ["merge-base", "--is-ancestor", upstream, "HEAD"], at: repositoryURL,
+			acceptedTerminationStatuses: [0, 1])
+		if ancestor.terminationStatus == 0 {
+			let merges = try await runner.requestRun(
+				arguments: ["rev-list", "--max-count=1", "--merges", "\(upstream)..HEAD", "--"],
+				at: repositoryURL)
+			if merges.standardOutput.isEmpty { return }
+		}
+		let head = try await requestCommitObject("HEAD", at: repositoryURL)
+		let branch = try await requestHeadBranchReference(at: repositoryURL)
+		// Run the normal hook before taking the filesystem inventory. Hooks may generate local files.
+		_ = try await runner.requestRun(
+			arguments: ["hook", "run", "--ignore-missing", "pre-rebase", "--", upstream],
+			at: repositoryURL,
+			environment: operationEnvironment, allowsLFSDownloads: true)
+		guard try await requestHeadHash(at: repositoryURL) == head,
+			try await requestHeadBranchReference(at: repositoryURL) == branch
+		else {
+			throw GitRepositoryError.commandFailed(
+				"HEAD changed during the pre-rebase hook. Review the branch and try again.")
+		}
+		let untracked = try await requestUntrackedPaths(at: repositoryURL)
+		try await requestProtectRebasePaths(
+			untracked, onto: upstream, replaying: head, at: repositoryURL)
 		try await requestOperationStart(
-			arguments: ["rebase", reference],
-			expectedOperation: .rebase,
+			arguments: ["rebase", "--no-verify", upstream], expectedOperation: .rebase, at: repositoryURL)
+	}
+
+	private func requestUntrackedPaths(at repositoryURL: URL) async throws -> Data {
+		// Ignore rules can change as commits are replayed, so protect every local file outside the index.
+		try await runner.requestRun(
+			arguments: ["ls-files", "--others", "--full-name", "-z"], at: repositoryURL
+		).standardOutputData
+	}
+
+	private func requestTreePaths(_ revision: String, at repositoryURL: URL) async throws -> Data {
+		try await runner.requestRun(
+			arguments: ["ls-tree", "-r", "--full-tree", "--name-only", "-z", revision],
 			at: repositoryURL
-		)
+		).standardOutputData
+	}
+
+	private func requestProtectRebasePaths(
+		_ untracked: Data, onto upstream: String, replaying head: String, at repositoryURL: URL
+	) async throws {
+		guard !untracked.isEmpty else { return }
+		async let upstreamPaths = requestTreePaths(upstream, at: repositoryURL)
+		async let replayed = runner.requestRun(
+			arguments: [
+				"log", "--format=", "--name-only", "--no-renames", "--diff-merges=separate", "-z",
+				"\(upstream)..\(head)", "--",
+			], at: repositoryURL)
+		let (tree, commits) = try await (upstreamPaths, replayed)
+		var destinations = [tree, commits.standardOutputData]
+		for base in try await requestMergeBases(head, upstream, at: repositoryURL) {
+			destinations += try await requestIntegrationRenamePaths(
+				base: base, current: upstream, incoming: head, replayedPaths: commits.standardOutputData,
+				at: repositoryURL)
+		}
+		try protectUntrackedPaths(
+			untracked, destinations: destinations, operation: "Rebase", at: repositoryURL)
+	}
+
+	private func requestDirectoryRenamePaths(
+		from old: String, to new: String, changedPaths: Data, at repositoryURL: URL
+	) async throws -> Data {
+		guard !changedPaths.isEmpty else { return Data() }
+		let setting = try await runner.requestRun(
+			arguments: ["config", "--get", "merge.directoryRenames"], at: repositoryURL,
+			acceptedTerminationStatuses: [0, 1])
+		let value = setting.standardOutput.trimmingCharacters(in: .newlines).lowercased()
+		guard
+			setting.terminationStatus == 1 || ["", "true", "yes", "on", "1", "conflict"].contains(value)
+		else { return Data() }
+		let result = try await runner.requestRun(
+			arguments: [
+				"diff", "--no-ext-diff", "--find-renames", "--diff-filter=R", "--name-status", "-z", old,
+				new, "--",
+			],
+			at: repositoryURL)
+		func parent(_ name: Substring) -> Substring {
+			name.lastIndex(of: "/").map { name[..<$0] } ?? ""
+		}
+		var renames: [Substring: Set<Substring>] = [:]
+		var entries = result.standardOutput.split(separator: "\0").makeIterator()
+		while let status = entries.next() {
+			guard status.hasPrefix("R"), let source = entries.next(), let destination = entries.next()
+			else { throw GitRepositoryError.invalidOutput }
+			var sourceDirectory = parent(source)
+			var destinationDirectory = parent(destination)
+			while !sourceDirectory.isEmpty && sourceDirectory != destinationDirectory {
+				renames[sourceDirectory, default: []].insert(destinationDirectory)
+				// A move from old/sub/file to new/sub/file can also relocate the parent directory.
+				guard !destinationDirectory.isEmpty,
+					sourceDirectory.split(separator: "/").last
+						== destinationDirectory.split(separator: "/").last
+				else { break }
+				sourceDirectory = parent(sourceDirectory)
+				destinationDirectory = parent(destinationDirectory)
+			}
+		}
+		guard !renames.isEmpty else { return Data() }
+		let tree = try await requestTreePaths(new, at: repositoryURL)
+		for entry in tree.split(separator: 0) {
+			guard let path = String(data: entry, encoding: .utf8) else {
+				throw GitRepositoryError.invalidOutput
+			}
+			var directory = parent(path[...])
+			while !directory.isEmpty {
+				renames.removeValue(forKey: directory)
+				directory = parent(directory)
+			}
+		}
+		var paths = Data()
+		for record in changedPaths.split(separator: 0) {
+			guard let name = String(data: record, encoding: .utf8) else {
+				throw GitRepositoryError.invalidOutput
+			}
+			var directory = parent(name[...])
+			while !directory.isEmpty {
+				if let newDirectories = renames[directory] {
+					let suffix = name.dropFirst(directory.count + 1)
+					for newDirectory in newDirectories {
+						let destination = newDirectory.isEmpty ? String(suffix) : "\(newDirectory)/\(suffix)"
+						paths.append(contentsOf: destination.utf8)
+						paths.append(0)
+					}
+				}
+				directory = parent(directory)
+			}
+		}
+		return paths
+	}
+
+	private func requestChangedPaths(from old: String, to new: String, at repositoryURL: URL)
+		async throws -> Data
+	{
+		try await runner.requestRun(
+			arguments: ["diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", old, new, "--"],
+			at: repositoryURL
+		).standardOutputData
+	}
+
+	private func requestIntegrationRenamePaths(
+		base: String, current: String, incoming: String, replayedPaths: Data = Data(),
+		at repositoryURL: URL
+	) async throws -> [Data] {
+		async let left = requestChangedPaths(from: base, to: current, at: repositoryURL)
+		async let right = requestChangedPaths(from: base, to: incoming, at: repositoryURL)
+		let (currentChanges, incomingChanges) = try await (left, right)
+		async let intoCurrent = requestDirectoryRenamePaths(
+			from: base, to: current, changedPaths: incomingChanges + replayedPaths, at: repositoryURL)
+		async let intoIncoming = requestDirectoryRenamePaths(
+			from: base, to: incoming, changedPaths: currentChanges, at: repositoryURL)
+		return try await [intoCurrent, intoIncoming]
+	}
+
+	private func requestMergeBases(_ first: String, _ second: String, at repositoryURL: URL)
+		async throws -> [String]
+	{
+		let result = try await runner.requestRun(
+			arguments: ["merge-base", "--all", first, second], at: repositoryURL,
+			acceptedTerminationStatuses: [0, 1])
+		return result.standardOutput.split(whereSeparator: \.isNewline).map(String.init)
+	}
+
+	private func requestCommitPaths(_ commits: [String], at repositoryURL: URL) async throws -> Data {
+		guard !commits.isEmpty else { return Data() }
+		return try await runner.requestRun(
+			arguments: [
+				"log", "--stdin", "--no-walk=unsorted", "--format=", "--root", "--name-only",
+				"--no-renames",
+				"--diff-merges=separate", "-z", "--",
+			],
+			at: repositoryURL, standardInput: commits.joined(separator: "\n") + "\n"
+		).standardOutputData
+	}
+
+	private func requestCommitObject(_ reference: String, at repositoryURL: URL) async throws
+		-> String
+	{
+		try await runner.requestRun(
+			arguments: ["rev-parse", "--verify", "--end-of-options", "\(reference)^{commit}"],
+			at: repositoryURL
+		).standardOutput.trimmingCharacters(in: .newlines)
+	}
+
+	private func requestPickRenamePaths(
+		_ commit: String, parent: Int?, reverting: Bool, at repositoryURL: URL
+	) async throws -> [Data] {
+		let parentRevision = "\(commit)^\(parent ?? 1)"
+		let base = try await runner.requestRun(
+			arguments: ["rev-parse", "--verify", "--quiet", "--end-of-options", parentRevision],
+			at: repositoryURL,
+			acceptedTerminationStatuses: [0, 1])
+		guard base.terminationStatus == 0 else { return [] }
+		return try await requestIntegrationRenamePaths(
+			base: reverting ? commit : parentRevision, current: "HEAD",
+			incoming: reverting ? parentRevision : commit,
+			at: repositoryURL)
+	}
+
+	private func requestProtectPickPaths(
+		_ commit: String, parent: Int?, reverting: Bool, at repositoryURL: URL
+	) async throws {
+		let untracked = try await requestUntrackedPaths(at: repositoryURL)
+		guard !untracked.isEmpty else { return }
+		let paths = try await requestCommitPaths([commit], at: repositoryURL)
+		let inferred = try await requestPickRenamePaths(
+			commit, parent: parent, reverting: reverting, at: repositoryURL)
+		try protectUntrackedPaths(
+			untracked, destinations: [paths] + inferred,
+			operation: reverting ? "Revert" : "Cherry-pick", at: repositoryURL)
 	}
 
 	public func requestCherryPick(
@@ -1343,11 +1612,14 @@ public struct LocalGitRepository: GitCommitPlanningRepository, GitRepository {
 	) async throws {
 		try await requestMutation(at: repositoryURL) {
 			try await requestEnsureIdle(at: repositoryURL)
+			let commit = try await requestCommitObject(commitHash, at: repositoryURL)
+			try await requestProtectPickPaths(
+				commit, parent: mainline, reverting: false, at: repositoryURL)
 			var arguments = ["cherry-pick"]
 			if let mainline {
 				arguments.append(contentsOf: ["--mainline", String(mainline)])
 			}
-			arguments.append(commitHash)
+			arguments.append(commit)
 			try await requestOperationStart(
 				arguments: arguments,
 				expectedOperation: .cherryPick,
@@ -1363,11 +1635,14 @@ public struct LocalGitRepository: GitCommitPlanningRepository, GitRepository {
 	) async throws {
 		try await requestMutation(at: repositoryURL) {
 			try await requestEnsureIdle(at: repositoryURL)
+			let commit = try await requestCommitObject(commitHash, at: repositoryURL)
+			try await requestProtectPickPaths(
+				commit, parent: mainline, reverting: true, at: repositoryURL)
 			var arguments = ["revert", "--no-edit"]
 			if let mainline {
 				arguments.append(contentsOf: ["--mainline", String(mainline)])
 			}
-			arguments.append(commitHash)
+			arguments.append(commit)
 			try await requestOperationStart(
 				arguments: arguments,
 				expectedOperation: .revert,
@@ -1386,13 +1661,13 @@ public struct LocalGitRepository: GitCommitPlanningRepository, GitRepository {
 			let root = try await requestRepositoryRoot(at: repositoryURL).resolvingSymlinksInPath()
 			let indexURL = try await requestIndexURL(at: root)
 			let index = try GitCommitIndexTransaction(indexURL: indexURL)
-			guard try await requestConflictContent(for: conflict, at: root) == content else {
+			guard !content.isSubmodule, let indexEntries = content.indexEntries,
+				try await requestConflictContent(for: conflict, at: root) == content
+			else {
 				throw changedConflict()
 			}
 			let path = conflict.path
-			let stages: [[String]] = try await runner.requestRun(
-				arguments: ["--literal-pathspecs", "ls-files", "--unmerged", "-z", "--", path], at: root
-			).standardOutput.split(separator: "\0").compactMap { entry in
+			let stages: [[String]] = indexEntries.split(separator: "\0").compactMap { entry in
 				guard let fields = entry.split(separator: "\t", maxSplits: 1).first?.split(separator: " "),
 					fields.count == 3
 				else { return nil }
@@ -1421,9 +1696,9 @@ public struct LocalGitRepository: GitCommitPlanningRepository, GitRepository {
 				environment: ["GIT_INDEX_FILE": index.temporaryIndexURL.path])
 			do {
 				try transaction.capture(path: path)
-				guard
-					try conflictWorkingTreeData(path: path, in: transaction.originalsURL)
-						== content.workingTreeData
+				let original = try conflictWorkingTreePreview(path: path, in: transaction.originalsURL)
+				guard original.data == content.workingTreeData,
+					original.digest == content.largeWorkingTreeDigest
 				else { throw changedConflict() }
 				try Task.checkCancellation()
 				if hasStage { try transaction.installReplacement(for: path) }
@@ -1439,6 +1714,20 @@ public struct LocalGitRepository: GitCommitPlanningRepository, GitRepository {
 		for conflict: GitConflict,
 		at repositoryURL: URL
 	) async throws -> GitConflictContent {
+		let indexEntries = try await runner.requestRun(
+			arguments: ["--literal-pathspecs", "ls-files", "--unmerged", "-z", "--", conflict.path],
+			at: repositoryURL
+		).standardOutput
+		guard !indexEntries.isEmpty else { throw changedConflict() }
+		if indexEntries.split(separator: "\0").contains(where: { $0.hasPrefix("160000 ") }) {
+			let submodule = try conflictFileURL(path: conflict.path, in: repositoryURL)
+			let head =
+				FileManager.default.fileExists(atPath: submodule.appending(path: ".git").path)
+				? try await requestHeadHash(at: submodule) : nil
+			return GitConflictContent(
+				base: nil, current: nil, incoming: nil, workingTree: nil, hunks: [],
+				indexEntries: indexEntries, isSubmodule: true, submoduleHead: head)
+		}
 		async let baseData = requestConflictStageData(
 			1,
 			exists: conflict.hasBase,
@@ -1457,14 +1746,12 @@ public struct LocalGitRepository: GitCommitPlanningRepository, GitRepository {
 			path: conflict.path,
 			at: repositoryURL
 		)
-		let requestedWorkingTreeData = try conflictWorkingTreeData(
-			path: conflict.path, in: repositoryURL)
+		let worktree = try conflictWorkingTreePreview(path: conflict.path, in: repositoryURL)
 		let stageContents = try await (baseData, currentData, incomingData)
-		let workingTreeData = requestedWorkingTreeData
 		let base = stageContents.0.flatMap { String(data: $0, encoding: .utf8) }
 		let current = stageContents.1.flatMap { String(data: $0, encoding: .utf8) }
 		let incoming = stageContents.2.flatMap { String(data: $0, encoding: .utf8) }
-		let workingTree = workingTreeData.flatMap { String(data: $0, encoding: .utf8) }
+		let workingTree = worktree.data.flatMap { String(data: $0, encoding: .utf8) }
 		return GitConflictContent(
 			base: base,
 			current: current,
@@ -1474,7 +1761,13 @@ public struct LocalGitRepository: GitCommitPlanningRepository, GitRepository {
 			baseData: stageContents.0,
 			currentData: stageContents.1,
 			incomingData: stageContents.2,
-			workingTreeData: workingTreeData
+			workingTreeData: worktree.data,
+			indexEntries: indexEntries,
+			largeWorkingTreeDigest: worktree.digest,
+			isPreviewLimited: worktree.digest != nil
+				|| (conflict.hasBase && stageContents.0 == nil)
+				|| (conflict.hasOurs && stageContents.1 == nil)
+				|| (conflict.hasTheirs && stageContents.2 == nil)
 		)
 	}
 
@@ -1532,15 +1825,26 @@ public struct LocalGitRepository: GitCommitPlanningRepository, GitRepository {
 		}
 	}
 
-	public func requestMarkConflictResolved(path: String, at repositoryURL: URL) async throws {
+	public func requestMarkConflictResolved(
+		_ conflict: GitConflict, expecting content: GitConflictContent, at repositoryURL: URL
+	) async throws {
 		try await requestMutation(at: repositoryURL) {
-			try await requestStageResolvedPath(path, at: repositoryURL)
+			let root = try await requestRepositoryRoot(at: repositoryURL).resolvingSymlinksInPath()
+			let indexURL = try await requestIndexURL(at: root)
+			let index = try GitCommitIndexTransaction(indexURL: indexURL)
+			guard try await requestConflictContent(for: conflict, at: root) == content else {
+				throw changedConflict()
+			}
+			try FileManager.default.copyItem(at: indexURL, to: index.temporaryIndexURL)
+			_ = try await runner.requestRun(
+				arguments: ["--literal-pathspecs", "add", "-A", "--", conflict.path], at: root,
+				environment: ["GIT_INDEX_FILE": index.temporaryIndexURL.path])
+			guard try await requestConflictContent(for: conflict, at: root) == content else {
+				throw changedConflict()
+			}
+			try Task.checkCancellation()
+			try index.installIndex()
 		}
-	}
-
-	private func requestStageResolvedPath(_ path: String, at repositoryURL: URL) async throws {
-		_ = try await runner.requestRun(
-			arguments: ["--literal-pathspecs", "add", "-A", "--", path], at: repositoryURL)
 	}
 
 	private func requestConflictStageData(
@@ -1550,11 +1854,11 @@ public struct LocalGitRepository: GitCommitPlanningRepository, GitRepository {
 		at repositoryURL: URL
 	) async throws -> Data? {
 		guard exists else { return nil }
-		return try await requestBlobData(
-			revision: ":\(stage)",
-			path: path,
-			at: repositoryURL
-		)
+		do {
+			return try await requestBlobData(revision: ":\(stage)", path: path, at: repositoryURL)
+		} catch GitRepositoryError.fileTooLarge {
+			return nil
+		}
 	}
 
 	public func requestPerformOperationAction(
@@ -1563,12 +1867,18 @@ public struct LocalGitRepository: GitCommitPlanningRepository, GitRepository {
 		at repositoryURL: URL
 	) async throws {
 		try await requestMutation(at: repositoryURL) {
+			let before = try await requestOperationState(at: repositoryURL)
+			guard before.operation?.kind == operation else {
+				throw GitRepositoryError.commandFailed("The Git operation changed. Refresh and try again.")
+			}
 			let command: String
 			switch operation {
 			case .merge:
 				command = "merge"
 			case .rebase:
 				command = "rebase"
+			case .applyMailbox:
+				command = "am"
 			case .cherryPick:
 				command = "cherry-pick"
 			case .revert:
@@ -1586,22 +1896,137 @@ public struct LocalGitRepository: GitCommitPlanningRepository, GitRepository {
 			case .abort:
 				option = "--abort"
 			}
+			try await requestProtectOperationPaths(action, for: operation, at: repositoryURL)
 			do {
 				_ = try await runner.requestRun(
 					arguments: [command, option],
 					at: repositoryURL,
-					environment: operationEnvironment
+					environment: operationEnvironment, allowsLFSDownloads: true
 				)
 			} catch is CancellationError {
 				throw CancellationError()
 			} catch {
 				let state = try? await requestOperationState(at: repositoryURL)
-				guard action != .abort, state?.operation?.kind == operation || state?.hasConflicts == true
+				guard action != .abort, let state, state.hasConflicts,
+					state.operation?.kind == operation,
+					state.conflicts != before.conflicts || state.operation != before.operation
 				else {
 					throw error
 				}
 			}
 		}
+	}
+
+	private func requestProtectOperationPaths(
+		_ action: RepositoryOperationAction, for operation: RepositoryOperationKind,
+		at repositoryURL: URL
+	) async throws {
+		if operation == .merge && action != .abort { return }
+		let untracked = try await requestUntrackedPaths(at: repositoryURL)
+		guard !untracked.isEmpty else { return }
+		let gitDirectory = try await requestWorktreeGitDirectory(at: repositoryURL)
+		let label = action == .abort ? "Aborting" : (action == .skip ? "Skipping" : "Continuing")
+		var destinations: [Data] = []
+		switch operation {
+		case .rebase:
+			guard let directory = rebaseDirectory(in: gitDirectory) else {
+				throw GitRepositoryError.invalidOutput
+			}
+			let original = try rebaseObjectID("orig-head", in: directory)
+			if action != .abort {
+				let onto = try rebaseObjectID("onto", in: directory)
+				try await requestProtectRebasePaths(
+					untracked, onto: onto, replaying: original, at: repositoryURL)
+			}
+			let restoreTarget = action == .abort ? original : "HEAD"
+			destinations = [try await requestTreePaths(restoreTarget, at: repositoryURL)]
+		case .merge, .applyMailbox:
+			if action == .abort {
+				let original = try await runner.requestRun(
+					arguments: ["rev-parse", "--verify", "--quiet", "ORIG_HEAD"], at: repositoryURL,
+					acceptedTerminationStatuses: [0, 1])
+				if original.terminationStatus == 0 {
+					destinations = [try await requestTreePaths("ORIG_HEAD", at: repositoryURL)]
+				}
+			} else {
+				destinations = [try await requestPendingMailboxPaths(in: gitDirectory, at: repositoryURL)]
+				if action == .skip, try await requestHeadHash(at: repositoryURL) != nil {
+					destinations.append(try await requestTreePaths("HEAD", at: repositoryURL))
+				}
+			}
+		case .cherryPick, .revert:
+			if action == .abort {
+				let savedHead = gitDirectory.appending(path: "sequencer/head")
+				let target =
+					FileManager.default.fileExists(atPath: savedHead.path)
+					? try rebaseObjectID("sequencer/head", in: gitDirectory) : "HEAD"
+				destinations = [try await requestTreePaths(target, at: repositoryURL)]
+			} else {
+				let todo = gitDirectory.appending(path: "sequencer/todo")
+				if FileManager.default.fileExists(atPath: todo.path) {
+					let commits = try String(contentsOf: todo, encoding: .utf8).split(
+						whereSeparator: \.isNewline
+					)
+					.compactMap { $0.split(separator: " ", maxSplits: 2).dropFirst().first }
+					.filter { $0.allSatisfy(\.isHexDigit) }.map(String.init)
+					destinations = [try await requestCommitPaths(commits, at: repositoryURL)]
+					for commit in commits {
+						destinations += try await requestPickRenamePaths(
+							commit, parent: nil, reverting: operation == .revert, at: repositoryURL)
+					}
+				}
+				if action == .skip {
+					destinations.append(try await requestTreePaths("HEAD", at: repositoryURL))
+				}
+			}
+		}
+		try protectUntrackedPaths(
+			untracked, destinations: destinations, operation: label, at: repositoryURL)
+	}
+
+	private func requestPendingMailboxPaths(in gitDirectory: URL, at repositoryURL: URL) async throws
+		-> Data
+	{
+		let directory = gitDirectory.appending(path: "rebase-apply", directoryHint: .isDirectory)
+		let next = try String(contentsOf: directory.appending(path: "next"), encoding: .utf8)
+		guard let current = Int(next.trimmingCharacters(in: .newlines)) else {
+			throw GitRepositoryError.invalidOutput
+		}
+		let patches = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+			.filter { (Int($0) ?? 0) > current }.sorted()
+		guard !patches.isEmpty else { return Data() }
+		let result = try await runner.requestRun(
+			arguments: ["apply", "--numstat", "--allow-empty", "-z", "--"]
+				+ patches.map { directory.appending(path: $0).path },
+			at: repositoryURL)
+		var records = result.standardOutputData.split(separator: 0, omittingEmptySubsequences: false)
+			.makeIterator()
+		var paths = Data()
+		while let record = records.next(), !record.isEmpty {
+			let fields = record.split(separator: 0x09, maxSplits: 2, omittingEmptySubsequences: false)
+			guard fields.count == 3 else { throw GitRepositoryError.invalidOutput }
+			if fields[2].isEmpty {
+				guard let source = records.next(), let destination = records.next() else {
+					throw GitRepositoryError.invalidOutput
+				}
+				paths.append(contentsOf: source)
+				paths.append(0)
+				paths.append(contentsOf: destination)
+			} else {
+				paths.append(contentsOf: fields[2])
+			}
+			paths.append(0)
+		}
+		return paths
+	}
+
+	private func rebaseObjectID(_ name: String, in directory: URL) throws -> String {
+		let hash = try String(contentsOf: directory.appending(path: name), encoding: .utf8)
+			.trimmingCharacters(in: .newlines)
+		guard hash.count == 40 || hash.count == 64, hash.allSatisfy(\.isHexDigit) else {
+			throw GitRepositoryError.invalidOutput
+		}
+		return hash
 	}
 
 	public func requestReset(
@@ -1841,30 +2266,30 @@ public struct LocalGitRepository: GitCommitPlanningRepository, GitRepository {
 		}
 	}
 
-	@discardableResult public func requestApplyStash(_ stash: GitStash, at repositoryURL: URL)
+	@discardableResult public func requestApplyStash(
+		_ stash: GitStash, restoreIndex: Bool = true, at repositoryURL: URL
+	)
 		async throws -> RepositoryStashOutcome
 	{
 		return try await requestMutation(at: repositoryURL) {
 			try await requestEnsureIdle(at: repositoryURL)
 			let current = try await requestCurrentStash(stash, at: repositoryURL)
-			return try await requestStashMutation(
-				arguments: ["stash", "apply", "--index", "--", current.hash],
-				at: repositoryURL, reportsConflicts: true
-			)
+			return try await requestStashApplication(
+				current, restoreIndex: restoreIndex, at: repositoryURL)
 		}
 	}
 
-	@discardableResult public func requestPopStash(_ stash: GitStash, at repositoryURL: URL)
+	@discardableResult public func requestPopStash(
+		_ stash: GitStash, restoreIndex: Bool = true, at repositoryURL: URL
+	)
 		async throws -> RepositoryStashOutcome
 	{
 		return try await requestMutation(at: repositoryURL) {
 			try await requestEnsureIdle(at: repositoryURL)
 			let directory = try await requestStashDirectory(at: repositoryURL)
 			let current = try await requestCurrentStash(stash, at: repositoryURL)
-			let outcome = try await requestStashMutation(
-				arguments: ["stash", "apply", "--index", "--", current.hash],
-				at: repositoryURL, reportsConflicts: true
-			)
+			let outcome = try await requestStashApplication(
+				current, restoreIndex: restoreIndex, at: repositoryURL)
 			guard outcome == .completed else { return outcome }
 			do {
 				return try await requestDropStashEntry(current, in: directory, at: repositoryURL)
@@ -2074,7 +2499,7 @@ public struct LocalGitRepository: GitCommitPlanningRepository, GitRepository {
 				return .aheadOnly(aheadCount: aheadCount)
 			case (0, _):
 				_ = try await runner.requestRun(
-					arguments: ["merge", "--ff-only", "--", upstreamHash],
+					arguments: ["merge", "--ff-only", "--no-overwrite-ignore", "--", upstreamHash],
 					at: repositoryURL, allowsLFSDownloads: true
 				)
 				return .fastForwarded
@@ -2700,11 +3125,27 @@ public struct LocalGitRepository: GitCommitPlanningRepository, GitRepository {
 		)
 	}
 
-	private func resolvedGitPath(_ path: String, at repositoryURL: URL) -> URL {
-		if path.hasPrefix("/") {
-			return URL(fileURLWithPath: path)
-		}
-		return repositoryURL.appending(path: path)
+	private func gitPath(from output: Data) throws -> String {
+		guard let path = String(data: output.dropLast(output.last == 0x0A ? 1 : 0), encoding: .utf8),
+			!path.isEmpty
+		else { throw GitRepositoryError.invalidOutput }
+		return path
+	}
+
+	private func requestWorktreeGitDirectory(at repositoryURL: URL) async throws -> URL {
+		let result = try await runner.requestRun(
+			arguments: ["rev-parse", "--absolute-git-dir"], at: repositoryURL)
+		return URL(fileURLWithPath: try gitPath(from: result.standardOutputData), isDirectory: true)
+	}
+
+	private func rebaseDirectory(in directory: URL) -> URL? {
+		["rebase-merge", "rebase-apply"].lazy.map { directory.appending(path: $0) }
+			.first { FileManager.default.fileExists(atPath: $0.path) }
+	}
+
+	private func firstSequencerAction(in directory: URL) -> Substring? {
+		(try? String(contentsOf: directory.appending(path: "sequencer/todo"), encoding: .utf8))?
+			.split(whereSeparator: \.isNewline).first?.split(separator: " ").first
 	}
 
 	private var operationEnvironment: [String: String] {
@@ -2731,7 +3172,7 @@ public struct LocalGitRepository: GitCommitPlanningRepository, GitRepository {
 			throw CancellationError()
 		} catch {
 			let state = try? await requestOperationState(at: repositoryURL)
-			guard state?.operation?.kind == expectedOperation || state?.hasConflicts == true else {
+			guard state?.operation?.kind == expectedOperation, state?.hasConflicts == true else {
 				throw error
 			}
 		}
@@ -2785,6 +3226,32 @@ public struct LocalGitRepository: GitCommitPlanningRepository, GitRepository {
 			try Task.checkCancellation()
 			return state?.hasConflicts == true ? .conflicted : .failed(error.localizedDescription)
 		}
+	}
+
+	private func requestStashApplication(_ stash: GitStash, restoreIndex: Bool, at repositoryURL: URL)
+		async throws -> RepositoryStashOutcome
+	{
+		let untracked = try await requestUntrackedPaths(at: repositoryURL)
+		if !untracked.isEmpty {
+			let base = "\(stash.hash)^1"
+			// Stash application merges against the index, including renames that are only staged.
+			let indexTree = try await runner.requestRun(arguments: ["write-tree"], at: repositoryURL)
+				.standardOutput.trimmingCharacters(in: .newlines)
+			var destinations = try await requestIntegrationRenamePaths(
+				base: base, current: indexTree, incoming: stash.hash, at: repositoryURL)
+			destinations.append(
+				try await requestChangedPaths(from: base, to: stash.hash, at: repositoryURL))
+			if restoreIndex {
+				destinations.append(
+					try await requestChangedPaths(from: base, to: "\(stash.hash)^2", at: repositoryURL))
+			}
+			// Git already refuses to overwrite files when restoring the stash's separately saved untracked tree.
+			try protectUntrackedPaths(
+				untracked, destinations: destinations, operation: "Applying the stash", at: repositoryURL)
+		}
+		let arguments = ["stash", "apply", restoreIndex ? "--index" : "--no-index", "--", stash.hash]
+		return try await requestStashMutation(
+			arguments: arguments, at: repositoryURL, reportsConflicts: true)
 	}
 
 	private func requestSetConfigurationValue(
@@ -2915,12 +3382,18 @@ public struct LocalGitRepository: GitCommitPlanningRepository, GitRepository {
 		async throws
 	{
 		let root = try await requestRepositoryRoot(at: repositoryURL)
-		let target = try await runner.requestRun(
-			arguments: ["ls-tree", "-r", "--full-tree", "--name-only", "-z", commitHash], at: root)
-		let untracked = try await runner.requestRun(
-			arguments: ["ls-files", "--others", "--full-name", "-z"], at: root)
+		async let target = requestTreePaths(commitHash, at: root)
+		async let untracked = requestUntrackedPaths(at: root)
+		try await protectUntrackedPaths(
+			untracked, destinations: [target], operation: "Hard reset", at: root)
+	}
+
+	private func protectUntrackedPaths(
+		_ untracked: Data, destinations: [Data],
+		operation: String, at repositoryURL: URL
+	) throws {
 		let isCaseSensitive =
-			try root.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey])
+			try repositoryURL.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey])
 			.volumeSupportsCaseSensitiveNames == true
 		func pathKey(_ path: String) -> String {
 			isCaseSensitive
@@ -2936,24 +3409,26 @@ public struct LocalGitRepository: GitCommitPlanningRepository, GitRepository {
 		}
 		func parents(of path: String) -> [String] {
 			var result: [String] = []
-			var prefix = path
+			var prefix = path[...]
 			while let separator = prefix.lastIndex(of: "/") {
-				prefix = String(prefix[..<separator])
-				result.append(prefix)
+				prefix = prefix[..<separator]
+				result.append(String(prefix))
 			}
 			return result
 		}
-		let targetPaths = Set(try paths(in: target.standardOutputData).map(pathKey))
-		let targetDirectories = Set(targetPaths.flatMap { parents(of: $0) })
-		let collisions = try paths(in: untracked.standardOutputData).filter { path in
+		let targetPaths = Set(try destinations.flatMap { try paths(in: $0) }.map(pathKey))
+		let targetDirectories = Set(targetPaths.flatMap(parents(of:)))
+
+		let collisions = try paths(in: untracked).filter { path in
 			let key = pathKey(path)
+			let parents = parents(of: key)
 			return targetPaths.contains(key) || targetDirectories.contains(key)
-				|| parents(of: key).contains(where: targetPaths.contains)
+				|| parents.contains(where: targetPaths.contains)
 		}
-		guard collisions.isEmpty else {
+		if !collisions.isEmpty {
 			let affectedPaths = collisions.prefix(3).joined(separator: ", ")
 			throw GitRepositoryError.commandFailed(
-				"Hard reset would overwrite untracked or ignored files: \(affectedPaths). Move these files before retrying."
+				"\(operation) would overwrite untracked or ignored files: \(affectedPaths). Move these files before retrying."
 			)
 		}
 	}

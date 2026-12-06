@@ -87,6 +87,10 @@ final class WorkspaceViewModel {
 		repositoryURL?.lastPathComponent ?? "No Repository"
 	}
 
+	var historyWarnings: [String] {
+		[latestSnapshot?.historyWarning, latestSnapshot?.tagsWarning].compactMap { $0 }
+	}
+
 	var canAutomaticallyRefresh: Bool {
 		hasLoadedContent && !isLoading && dependencies.canAutomaticallyRefresh()
 	}

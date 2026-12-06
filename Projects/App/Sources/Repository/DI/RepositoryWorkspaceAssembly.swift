@@ -368,7 +368,7 @@ final class RepositoryWorkspaceAssembly {
 				operationState: { operationViewModel.operationState },
 				canCreateBranch: {
 					referencesViewModel.canCreateBranch && !operationViewModel.isLoading
-						&& !syncViewModel.isLoading
+						&& !syncViewModel.isBlockingLocalRefresh
 				},
 				canFetch: {
 					syncViewModel.canFetch && !operationViewModel.isLoading && !referencesViewModel.isLoading

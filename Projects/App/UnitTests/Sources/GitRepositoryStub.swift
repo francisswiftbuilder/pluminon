@@ -95,7 +95,8 @@ struct GitRepositoryStub: GitRepository {
 		return changes
 	}
 	func requestAmendChanges(at repositoryURL: URL) async throws -> [GitAmendChange] { [] }
-	func requestCommitHistory(at repositoryURL: URL) async throws -> [GitCommit] { commits }
+	func requestCommitHistory(at repositoryURL: URL, includingTags: Bool) async throws -> [GitCommit]
+	{ commits }
 	func requestCommitDiff(
 		for commit: GitCommit,
 		options: GitDiffOptions,
@@ -194,7 +195,9 @@ struct GitRepositoryStub: GitRepository {
 		options: GitDiffOptions,
 		at repositoryURL: URL
 	) async throws {}
-	func requestAmendWithoutEditingMessage(at repositoryURL: URL) async throws {}
+	func requestAmendWithoutEditingMessage(expecting branch: GitBranch, at repositoryURL: URL)
+		async throws
+	{}
 	func requestDiscardContext(for changes: [WorkingTreeChange], at repositoryURL: URL) async throws
 		-> GitDiscardContext
 	{
@@ -206,7 +209,7 @@ struct GitRepositoryStub: GitRepository {
 	func requestCommit(
 		subject: String,
 		body: String,
-		amend: Bool,
+		amending branch: GitBranch?,
 		at repositoryURL: URL
 	) async throws {}
 	func requestSwitchBranch(named name: String, at repositoryURL: URL) async throws {}
@@ -291,7 +294,9 @@ struct GitRepositoryStub: GitRepository {
 		await mutationGate?.enter(GitDiffGateLabel.resolveConflictHunk(path: conflict.path))
 	}
 
-	func requestMarkConflictResolved(path: String, at repositoryURL: URL) async throws {}
+	func requestMarkConflictResolved(
+		_ conflict: GitConflict, expecting content: GitConflictContent, at repositoryURL: URL
+	) async throws {}
 	func requestPerformOperationAction(
 		_ action: RepositoryOperationAction,
 		for operation: RepositoryOperationKind,
@@ -319,10 +324,10 @@ struct GitRepositoryStub: GitRepository {
 		await mutationGate?.enter("createStash")
 		return .completed
 	}
-	func requestApplyStash(_ stash: GitStash, at repositoryURL: URL) async throws
+	func requestApplyStash(_ stash: GitStash, restoreIndex: Bool, at repositoryURL: URL) async throws
 		-> RepositoryStashOutcome
 	{ .completed }
-	func requestPopStash(_ stash: GitStash, at repositoryURL: URL) async throws
+	func requestPopStash(_ stash: GitStash, restoreIndex: Bool, at repositoryURL: URL) async throws
 		-> RepositoryStashOutcome
 	{ .completed }
 	func requestDropStash(_ stash: GitStash, at repositoryURL: URL) async throws

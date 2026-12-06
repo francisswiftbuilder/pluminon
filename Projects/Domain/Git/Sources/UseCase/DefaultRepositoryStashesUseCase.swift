@@ -45,19 +45,21 @@ public struct DefaultRepositoryStashesUseCase: RepositoryStashesUseCase {
 		}
 	}
 
-	public func applyStash(_ stash: GitStash, at repositoryURL: URL) async throws
+	public func applyStash(_ stash: GitStash, restoreIndex: Bool = true, at repositoryURL: URL)
+		async throws
 		-> RepositoryStashMutationResult
 	{
 		try await requestMutation(at: repositoryURL) {
-			try await repository.requestApplyStash(stash, at: repositoryURL)
+			try await repository.requestApplyStash(stash, restoreIndex: restoreIndex, at: repositoryURL)
 		}
 	}
 
-	public func popStash(_ stash: GitStash, at repositoryURL: URL) async throws
+	public func popStash(_ stash: GitStash, restoreIndex: Bool = true, at repositoryURL: URL)
+		async throws
 		-> RepositoryStashMutationResult
 	{
 		try await requestMutation(at: repositoryURL) {
-			try await repository.requestPopStash(stash, at: repositoryURL)
+			try await repository.requestPopStash(stash, restoreIndex: restoreIndex, at: repositoryURL)
 		}
 	}
 

@@ -250,6 +250,23 @@ struct CommitViewModelTests {
 		}
 	}
 
+	@Test
+	func switchingToAnotherBranchDisarmsAmendEvenAtTheSameCommit() {
+		let model = makeViewModel()
+		let commit = makeCommit()
+		model.apply(makeSnapshot(changes: [], commits: [commit]))
+		model.didSetAmendingCommit(true)
+		#expect(model.isAmendingCommit)
+		#expect(model.canCommit)
+		model.subject = "Keep this edited draft"
+
+		model.apply(makeSnapshot(changes: [], commits: [commit], branchName: "topic"))
+
+		#expect(!model.isAmendingCommit)
+		#expect(!model.canCommit)
+		#expect(model.subject == "Keep this edited draft")
+	}
+
 	private func prepareCommit(_ viewModel: CommitViewModel) {
 		viewModel.subject = "Commit staged changes"
 		viewModel.apply(
@@ -303,13 +320,17 @@ struct CommitViewModelTests {
 	private func makeSnapshot(
 		changes: [WorkingTreeChange],
 		commits: [GitCommit],
-		operationState: RepositoryOperationState = .normal
+		operationState: RepositoryOperationState = .normal,
+		branchName: String = "main"
 	) -> RepositorySnapshot {
 		RepositorySnapshot(
 			changes: changes,
 			amendChanges: [],
 			commits: commits,
-			branches: [],
+			branches: commits.prefix(1).map {
+				GitBranch(
+					name: branchName, shortHash: $0.shortHash, hash: $0.hash, upstream: nil, isCurrent: true)
+			},
 			remotes: [],
 			operationState: operationState,
 			tags: [],

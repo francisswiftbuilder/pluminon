@@ -249,7 +249,7 @@ actor GitProcessRunner {
 			"http.cookiefile": "",
 			"http.savecookies": "false",
 			"http.emptyauth": "false",
-			"http.proactiveauth": "basic",
+			"http.proactiveauth": "none",
 			"http.delegation": "none",
 			"credential.helper": "",
 			"credential.username": "",
@@ -361,6 +361,12 @@ actor GitProcessRunner {
 				paths.append(lfsExecutableScope.directoryURL.path)
 			}
 			paths += ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+			// Hooks still run during push and during checkout with LFS authentication.
+			let toolHome = FileManager.default.homeDirectoryForCurrentUser
+			paths += [
+				"/opt/homebrew/bin", "/usr/local/bin", toolHome.appending(path: ".local/bin").path,
+				toolHome.appending(path: ".local/share/mise/shims").path,
+			]
 			result["PATH"] = paths.joined(separator: ":")
 		}
 		if isNetworkOperation {

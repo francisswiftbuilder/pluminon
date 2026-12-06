@@ -355,6 +355,57 @@ struct WorkspaceViewModelTests {
 	}
 
 	@Test
+	func viewingConflictsSelectsChangesAndLetsHistoryReopen() async throws {
+		let repository = SavedRepository(
+			id: UUID(), name: "Conflicted Repository", url: URL(fileURLWithPath: "/tmp/Conflict"),
+			position: 0, isSelected: true)
+		let conflict = GitConflict(
+			path: "Conflict.swift", kind: .bothModified, hasBase: true, hasOurs: true, hasTheirs: true)
+		let tabs = makeRepositoryTabsViewModel(
+			repository: GitRepositoryStub(
+				operationState: .init(
+					head: .attached, operation: .init(kind: .cherryPick), conflicts: [conflict])),
+			savedRepositoryStore: SavedRepositoryStoreSpy(repositories: [repository]))
+		tabs.didPrepareTab(repository.id)
+		let workspace = try #require(tabs.tab(id: repository.id)?.workspace)
+		let windowModel = RepositoryWindowViewModel()
+		let history = RepositorySidebarSelection.section(repositoryID: repository.id, section: .history)
+		let changes = RepositorySidebarSelection.section(repositoryID: repository.id, section: .changes)
+		windowModel.selectSidebarItem(history)
+		tabs.didActivateSidebarSelection(history)
+		let controller = NSHostingController(
+			rootView: RepositoryTabsView(
+				viewModel: tabs, accountViewModel: GitAccountViewModel(), windowViewModel: windowModel,
+				repositoryID: .constant(repository.id)))
+		let window = NSWindow(
+			contentRect: NSRect(x: 0, y: 0, width: 1_100, height: 680), styleMask: [.titled],
+			backing: .buffered, defer: false)
+		window.isReleasedWhenClosed = false
+		window.contentViewController = controller
+		controller.viewWillAppear()
+		controller.viewDidAppear()
+		window.makeKeyAndOrderFront(nil)
+		defer {
+			controller.viewWillDisappear()
+			controller.viewDidDisappear()
+			window.close()
+			workspace.onDisappear()
+		}
+		try await waitUntil { workspace.operationViewModel.operationState.hasConflicts }
+
+		workspace.operationViewModel.didViewConflicts()
+
+		try await waitUntil { windowModel.sidebarSelection == changes }
+		#expect(workspace.viewModel.selectedSection == .changes)
+		#expect(workspace.changesViewModel.selectedChangeIDs == [.conflict(conflict.path)])
+
+		await windowModel.didSelectSidebarItem(history)
+
+		try await waitUntil { workspace.viewModel.selectedSection == .history }
+		#expect(windowModel.sidebarSelection == history)
+	}
+
+	@Test
 	func testConflictsAreExcludedFromStagedAndUnstagedSections() async throws {
 		let change = WorkingTreeChange(
 			path: "Sources/Conflict.swift",

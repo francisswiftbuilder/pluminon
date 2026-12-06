@@ -48,11 +48,23 @@ struct WorkspaceView: View {
 		.onDisappear {
 			workspace.onDisappear()
 		}
+		.onChange(of: workspace.viewModel.selectedSection) { _, section in
+			if let section { selectSidebarSection(section) }
+		}
 		.modifier(
 			RepositoryFocusedActionsModifier(
 				viewModel: workspace.focusedActionsViewModel
 			)
 		)
+	}
+
+	private func selectSidebarSection(_ section: WorkspaceSection) {
+		if let selection = windowViewModel.sidebarSelection {
+			guard selection.repositoryID == repositoryID, selection.destinationSection != section else {
+				return
+			}
+		}
+		windowViewModel.selectSidebarItem(.section(repositoryID: repositoryID, section: section))
 	}
 
 	private func clearDeletedSidebarSelection(for tag: GitTag) {

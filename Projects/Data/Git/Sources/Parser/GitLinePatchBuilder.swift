@@ -6,7 +6,8 @@ enum GitLinePatchBuilder {
 		from diff: String,
 		selection: GitDiffLineSelection
 	) throws -> String {
-		let lines = diff.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+		let lines = diff.utf8.split(separator: 0x0A, omittingEmptySubsequences: false)
+			.map { String(decoding: $0, as: UTF8.self) }
 		guard
 			let oldFileHeaderIndex = lines.firstIndex(where: { $0.hasPrefix("--- ") }),
 			let newFileHeaderIndex = lines[oldFileHeaderIndex...]
