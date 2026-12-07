@@ -1,5 +1,5 @@
-import DomainGitInterface
 import Foundation
+import SharedGitDiffInterface
 
 enum GitDiffGateLabel {
 	static func workingTree(options: GitDiffOptions) -> String {

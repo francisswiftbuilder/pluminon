@@ -1,4 +1,3 @@
-import DomainGitInterface
 import SwiftUI
 
 public struct RepositoryOperationBanner: View {

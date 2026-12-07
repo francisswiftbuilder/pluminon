@@ -1,5 +1,5 @@
-import DomainGitInterface
 import Foundation
+import SharedGitDiffInterface
 import Testing
 
 @testable import CoreRepositoryDiff

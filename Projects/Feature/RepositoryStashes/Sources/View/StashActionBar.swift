@@ -1,4 +1,3 @@
-import DomainGitInterface
 import SwiftUI
 
 struct StashActionBar: View {

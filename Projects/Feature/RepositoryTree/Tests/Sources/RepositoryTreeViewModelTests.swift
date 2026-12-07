@@ -1,12 +1,14 @@
-import DomainGitInterface
+import DomainRepositoryTreeInterface
 import Foundation
+import SharedGitErrorInterface
+import SharedRepositoryStateInterface
 import Testing
 
 @testable import FeatureRepositoryTree
 
 @MainActor
 struct RepositoryTreeViewModelTests {
-	private actor Content: RepositoryContentUseCase {
+	private actor Content: RepositoryTreeUseCase {
 		private(set) var paths: [String] = []
 		var count: Int { paths.count }
 		private var pending: [Int: CheckedContinuation<Data, Error>] = [:]

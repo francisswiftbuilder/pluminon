@@ -4,10 +4,6 @@ public struct GitIdentityConfiguration: Codable, Equatable, Sendable {
 	public var name: String
 	public var email: String
 
-	public static var defaultURL: URL {
-		PluminonRuntimeConfiguration.applicationSupportURL.appending(path: "Git/config")
-	}
-
 	public init(name: String = "", email: String = "") {
 		self.name = name
 		self.email = email
@@ -24,7 +20,7 @@ public struct GitIdentityConfiguration: Codable, Equatable, Sendable {
 			&& emailComponents.count == 2 && emailComponents.allSatisfy { !$0.isEmpty }
 	}
 
-	public func save(to url: URL = Self.defaultURL) throws {
+	public func save(to url: URL) throws {
 		guard isValid else {
 			throw NSError(
 				domain: "Pluminon.GitIdentity",

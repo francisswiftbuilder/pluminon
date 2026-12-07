@@ -1,14 +1,21 @@
 import AppKit
-import DomainGitInterface
+import DomainRepositoryTabsInterface
+import FeatureRepositorySidebarInterface
+import FeatureSettingsInterface
 import Foundation
+import SharedGitDiffInterface
+import SharedGitErrorInterface
+import SharedRepositoryStateInterface
 import SwiftUI
 import Testing
 
-@testable import CoreRepositoryDiff
 @testable import FeatureRepositoryChanges
+@testable import FeatureRepositoryCommit
+@testable import FeatureRepositoryConflicts
 @testable import FeatureRepositoryHistory
-@testable import FeatureRepositoryOperations
+@testable import FeatureRepositoryReferences
 @testable import FeatureRepositoryStashes
+@testable import FeatureRepositorySync
 @testable import FeatureRepositoryTree
 @testable import Pluminon
 
@@ -397,7 +404,7 @@ struct WorkspaceViewModelTests {
 		navigation.selectSidebarItem(history)
 		let controller = NSHostingController(
 			rootView: RepositoryTabsView(
-				viewModel: tabs, accountViewModel: GitAccountViewModel(),
+				viewModel: tabs, accountViewModel: AppDIContainer.makeGitAccountViewModel(),
 				windowViewModel: RepositoryWindowViewModel(),
 				repositoryID: .constant(repository.id)))
 		let window = NSWindow(

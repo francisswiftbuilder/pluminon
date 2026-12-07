@@ -1,10 +1,12 @@
-import CoreRepositoryUI
-import DomainGitInterface
+import CoreRepositoryDiffInterface
+import SharedGitDiffInterface
+import SharedRepositoryStateInterface
 import SwiftUI
 
 public struct DiffView: View {
+	@Environment(\.diffPresentationViews) private var presentationViews
 	@State private var viewerModel = DiffViewerViewModel()
-	private let searchModel: RepositorySearchViewModel
+	private let searchModel: any DiffSearchState
 	@Binding var options: GitDiffOptions
 	@Binding var presentationMode: DiffPresentationMode
 	let sourceID: String?
@@ -25,7 +27,7 @@ public struct DiffView: View {
 	let onApplyHunk: (GitDiffHunkSelection, GitDiffHunkAction) -> Void
 
 	public init(
-		searchModel: RepositorySearchViewModel,
+		searchModel: any DiffSearchState,
 		options: Binding<GitDiffOptions>,
 		presentationMode: Binding<DiffPresentationMode>,
 		sourceID: String?,
@@ -192,7 +194,7 @@ public struct DiffView: View {
 				.frame(maxWidth: .infinity, maxHeight: .infinity)
 				.accessibilityLabel("Applying diff change")
 		} else if isLoadingDiff && !displaysCurrentSource {
-			LoadingStateView(title: "Loading Diff")
+			presentationViews.loading(title: "Loading Diff")
 		} else if let imageDiff {
 			ImageDiffView(
 				diff: imageDiff,
@@ -200,20 +202,20 @@ public struct DiffView: View {
 				afterTitle: "Current"
 			)
 		} else if isImageFile {
-			EmptyStateView(
+			presentationViews.empty(
 				title: "Image Preview Unavailable",
 				message: "Neither version contains a supported image.",
 				systemImage: "photo.badge.exclamationmark"
 			)
 		} else if diff.isEmpty {
-			EmptyStateView(
+			presentationViews.empty(
 				title: "No Diff Selected",
 				systemImage: "doc.text.magnifyingglass"
 			)
 		} else if viewerModel.presentation == nil {
-			LoadingStateView(title: "Loading Diff")
+			presentationViews.loading(title: "Loading Diff")
 		} else if displayedDocument.lines.isEmpty {
-			EmptyStateView(
+			presentationViews.empty(
 				title: "No Text Diff",
 				systemImage: "doc"
 			)

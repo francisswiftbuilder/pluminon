@@ -1,4 +1,7 @@
 import FeatureRepositoryOperations
+import FeatureRepositoryReferences
+import FeatureRepositoryRemotes
+import FeatureRepositorySync
 import SwiftUI
 
 struct RepositoryWorkspaceToolbar: ToolbarContent {

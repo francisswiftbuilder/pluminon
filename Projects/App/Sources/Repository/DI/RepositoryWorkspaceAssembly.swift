@@ -1,10 +1,19 @@
-import CoreRepositoryDiff
-import DomainGitInterface
+import CoreRepositoryDiffInterface
+import CoreRepositorySearch
 import FeatureRepositoryChanges
+import FeatureRepositoryChangesDiff
+import FeatureRepositoryCommit
+import FeatureRepositoryCommitInterface
+import FeatureRepositoryCommitPlanning
+import FeatureRepositoryConflicts
 import FeatureRepositoryHistory
 import FeatureRepositoryOperations
+import FeatureRepositoryReferences
+import FeatureRepositoryRemotes
 import FeatureRepositoryStashes
+import FeatureRepositorySync
 import FeatureRepositoryTree
+import FeatureSettingsInterface
 import Foundation
 
 @MainActor
@@ -17,9 +26,9 @@ final class RepositoryWorkspaceAssembly {
 
 	func makeWorkspace(repositoryURL: URL?) -> RepositoryWorkspace {
 		let diffPreferences = WorkspaceDiffPreferences()
-		let changesDiffSearchViewModel = RepositorySearchViewModel()
-		let historyDiffSearchViewModel = RepositorySearchViewModel()
-		let stashesDiffSearchViewModel = RepositorySearchViewModel()
+		let changesDiffSearchState = RepositoryDiffSearchState(model: RepositorySearchViewModel())
+		let historyDiffSearchState = RepositoryDiffSearchState(model: RepositorySearchViewModel())
+		let stashesDiffSearchState = RepositoryDiffSearchState(model: RepositorySearchViewModel())
 		let output = RepositoryWorkspaceOutput()
 		let openExternalEditor: (@MainActor (URL, String?) throws -> Void)?
 		if let opener = dependencies.externalEditorOpener {
@@ -51,7 +60,7 @@ final class RepositoryWorkspaceAssembly {
 		)
 		let changesDiffViewModel = ChangesDiffViewModel(
 			dependencies: .init(
-				changesUseCase: dependencies.changesUseCase,
+				changesUseCase: dependencies.diffUseCase,
 				preferences: diffPreferences,
 				repositoryURL: { output.repositoryURL }
 			),
@@ -75,7 +84,7 @@ final class RepositoryWorkspaceAssembly {
 		let conflictViewModel = ConflictViewModel(
 			dependencies: .init(
 				contentUseCase: dependencies.contentUseCase,
-				operationsUseCase: dependencies.operationsUseCase,
+				operationsUseCase: dependencies.conflictsUseCase,
 				openExternalEditor: openExternalEditor,
 				repositoryURL: { output.repositoryURL },
 				externalEditorBundleIdentifier: {
@@ -91,7 +100,7 @@ final class RepositoryWorkspaceAssembly {
 		let operationViewModel = RepositoryOperationViewModel(
 			dependencies: .init(
 				contentUseCase: dependencies.contentUseCase,
-				referencesUseCase: dependencies.referencesUseCase,
+				referencesUseCase: dependencies.operationsUseCase,
 				operationsUseCase: dependencies.operationsUseCase,
 				repositoryURL: { output.repositoryURL }
 			),
@@ -117,7 +126,7 @@ final class RepositoryWorkspaceAssembly {
 		let syncViewModel = RepositorySyncViewModel(
 			dependencies: .init(
 				contentUseCase: dependencies.contentUseCase,
-				referencesUseCase: dependencies.referencesUseCase,
+				referencesUseCase: dependencies.syncUseCase,
 				repositoryURL: { output.repositoryURL },
 				canAutomaticallyFetch: { output.workspaceViewModel?.canAutomaticallyRefresh == true }
 			),
@@ -132,7 +141,8 @@ final class RepositoryWorkspaceAssembly {
 		let remotesViewModel = RemotesViewModel(
 			dependencies: .init(
 				contentUseCase: dependencies.contentUseCase,
-				referencesUseCase: dependencies.referencesUseCase,
+				referencesUseCase: dependencies.remotesUseCase,
+				branchDeletionUseCase: dependencies.referencesUseCase,
 				repositoryURL: { output.repositoryURL }
 			),
 			actions: .init(
@@ -140,12 +150,25 @@ final class RepositoryWorkspaceAssembly {
 				didReceiveError: output.didReceiveError
 			)
 		)
+		let planningViewModel = dependencies.commitPlanningUseCase.map { useCase in
+			CommitPlanViewModel(
+				dependencies: .init(
+					useCase: useCase, contentUseCase: dependencies.contentUseCase,
+					repositoryURL: { output.repositoryURL }
+				),
+				didProduceSnapshot: output.didProduceSnapshot
+			)
+		}
 		let commitViewModel = CommitViewModel(
 			dependencies: .init(
 				contentUseCase: dependencies.contentUseCase,
-				changesUseCase: dependencies.changesUseCase,
+				changesUseCase: dependencies.commitUseCase,
 				repositoryURL: { output.repositoryURL },
-				commitPlanningUseCase: dependencies.commitPlanningUseCase
+				planningActions: planningViewModel.map { model in
+					CommitPlanningActions(
+						isCommitting: { model.isCommitting }, apply: model.apply,
+						onDisappear: model.onDisappear)
+				}
 			),
 			actions: .init(
 				didProduceSnapshot: output.didProduceSnapshot,
@@ -156,11 +179,11 @@ final class RepositoryWorkspaceAssembly {
 			)
 		)
 		let treeViewModel = RepositoryTreeViewModel(
-			dependencies: .init(contentUseCase: dependencies.contentUseCase)
+			dependencies: .init(contentUseCase: dependencies.treeUseCase)
 		)
 		let historyViewModel = HistoryViewModel(
 			dependencies: .init(
-				changesUseCase: dependencies.changesUseCase,
+				changesUseCase: dependencies.diffUseCase,
 				preferences: diffPreferences,
 				repositoryURL: { output.repositoryURL }
 			),
@@ -393,6 +416,7 @@ final class RepositoryWorkspaceAssembly {
 			changesViewModel: changesViewModel,
 			changesDiffViewModel: changesDiffViewModel,
 			commitViewModel: commitViewModel,
+			planningViewModel: planningViewModel,
 			conflictViewModel: conflictViewModel,
 			historyViewModel: historyViewModel,
 			operationViewModel: operationViewModel,
@@ -402,9 +426,9 @@ final class RepositoryWorkspaceAssembly {
 			stashesViewModel: stashesViewModel,
 			treeViewModel: treeViewModel,
 			diffPreferences: diffPreferences,
-			changesDiffSearchViewModel: changesDiffSearchViewModel,
-			historyDiffSearchViewModel: historyDiffSearchViewModel,
-			stashesDiffSearchViewModel: stashesDiffSearchViewModel,
+			changesDiffSearchState: changesDiffSearchState,
+			historyDiffSearchState: historyDiffSearchState,
+			stashesDiffSearchState: stashesDiffSearchState,
 			commitActions: commitActions,
 			focusedActionsViewModel: focusedActionsViewModel
 		)

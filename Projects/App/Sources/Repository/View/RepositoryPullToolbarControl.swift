@@ -1,4 +1,4 @@
-import FeatureRepositoryOperations
+import FeatureRepositorySync
 import SwiftUI
 
 struct RepositoryPullToolbarControl: View {

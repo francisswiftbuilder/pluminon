@@ -1,5 +1,9 @@
-import DomainGitInterface
+import DomainRepositoryStashesInterface
 import Foundation
+import SharedGitDiffInterface
+import SharedRepositoryStateInterface
+
+@testable import FeatureRepositoryStashes
 
 actor StashesUseCaseStub: RepositoryStashesUseCase {
 	private let diffs: [String: String]

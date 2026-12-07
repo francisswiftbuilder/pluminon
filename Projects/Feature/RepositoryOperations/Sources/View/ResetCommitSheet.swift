@@ -1,4 +1,5 @@
-import DomainGitInterface
+import DomainRepositoryOperationsInterface
+import SharedRepositoryStateInterface
 import SwiftUI
 
 struct ResetCommitSheet: View {

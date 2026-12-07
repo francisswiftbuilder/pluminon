@@ -1,26 +1,16 @@
 import CoreRepositoryDiff
-import DomainGitInterface
+import CoreRepositoryDiffInterface
+import DomainRepositoryDiffInterface
+import FeatureRepositoryHistoryInterface
 import Foundation
 import Observation
+import SharedGitDiffInterface
+import SharedRepositoryStateInterface
 
 @MainActor
 @Observable
 public final class HistoryViewModel {
-	public struct Dependencies {
-		public let changesUseCase: any RepositoryChangesUseCase
-		public let preferences: WorkspaceDiffPreferences
-		public let repositoryURL: @MainActor () -> URL?
-
-		public init(
-			changesUseCase: any RepositoryChangesUseCase,
-			preferences: WorkspaceDiffPreferences,
-			repositoryURL: @escaping @MainActor () -> URL?
-		) {
-			self.changesUseCase = changesUseCase
-			self.preferences = preferences
-			self.repositoryURL = repositoryURL
-		}
-	}
+	public typealias Dependencies = HistoryDependencies
 
 	var selectedCommitID: String?
 	var selectedCommitFileID: CommitDiffFile.ID?
@@ -56,7 +46,7 @@ public final class HistoryViewModel {
 		self.didReceiveError = didReceiveError
 	}
 
-	private var changesUseCase: any RepositoryChangesUseCase {
+	private var changesUseCase: any RepositoryDiffUseCase {
 		dependencies.changesUseCase
 	}
 

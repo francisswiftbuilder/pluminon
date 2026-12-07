@@ -1,7 +1,9 @@
-import DomainGitInterface
+import CoreFileMonitoring
+import DomainRepositoryContentInterface
 import Foundation
 import OSLog
 import Observation
+import SharedRepositoryStateInterface
 
 @MainActor
 @Observable

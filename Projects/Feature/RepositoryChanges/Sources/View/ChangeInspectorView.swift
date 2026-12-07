@@ -1,9 +1,9 @@
 import CoreRepositoryUI
-import DomainGitInterface
 import Foundation
+import SharedRepositoryStateInterface
 import SwiftUI
 
-struct ChangeInspectorView: View {
+public struct ChangeInspectorView: View {
 	let fileName: String?
 	let filePath: String?
 	let fileState: GitFileState?
@@ -13,7 +13,21 @@ struct ChangeInspectorView: View {
 	let deletionCount: Int
 	let isLoading: Bool
 
-	var body: some View {
+	public init(
+		fileName: String?, filePath: String?, fileState: GitFileState?, isStaged: Bool,
+		selectedCount: Int, additionCount: Int, deletionCount: Int, isLoading: Bool
+	) {
+		self.fileName = fileName
+		self.filePath = filePath
+		self.fileState = fileState
+		self.isStaged = isStaged
+		self.selectedCount = selectedCount
+		self.additionCount = additionCount
+		self.deletionCount = deletionCount
+		self.isLoading = isLoading
+	}
+
+	public var body: some View {
 		VStack(spacing: 0) {
 			inspectorContent
 		}

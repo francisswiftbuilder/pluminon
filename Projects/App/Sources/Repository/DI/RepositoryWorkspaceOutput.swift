@@ -1,7 +1,9 @@
-import DomainGitInterface
 import FeatureRepositoryChanges
+import FeatureRepositoryChangesDiff
+import FeatureRepositoryConflicts
 import FeatureRepositoryStashes
 import Foundation
+import SharedRepositoryStateInterface
 
 @MainActor
 final class RepositoryWorkspaceOutput {

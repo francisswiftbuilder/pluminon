@@ -1,4 +1,4 @@
-import DomainGitInterface
+import SharedRepositoryStateInterface
 
 enum RepositoryTreeLayoutBuilder {
 	static func build(

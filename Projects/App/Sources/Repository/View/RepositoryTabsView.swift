@@ -1,3 +1,5 @@
+import FeatureGitAccount
+import FeatureRepositoryWelcomeInterface
 import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
@@ -8,7 +10,7 @@ struct RepositoryTabsView: View {
 	let accountViewModel: GitAccountViewModel
 	let windowViewModel: RepositoryWindowViewModel
 	@Binding var repositoryID: RepositoryTab.ID?
-	@State private var browserSource: RepositoryWelcomeContainerView.Source? = .remote
+	@State private var browserSource: RepositoryWelcomeSource? = .remote
 	@State private var savedRepositoryAlert: String?
 
 	var body: some View {
@@ -23,7 +25,7 @@ struct RepositoryTabsView: View {
 			if let repositoryTab {
 				WorkspaceView(workspace: repositoryTab.workspace)
 			} else {
-				RepositoryWelcomeContainerView(
+				RepositoryWelcomeView(
 					source: browserSource ?? .remote,
 					accountViewModel: accountViewModel,
 					repositories: viewModel.tabs.map(\.repository),
@@ -139,9 +141,9 @@ struct RepositoryTabsView: View {
 		} else {
 			List(selection: $browserSource) {
 				Label("Local", systemImage: "folder")
-					.tag(RepositoryWelcomeContainerView.Source.local)
+					.tag(RepositoryWelcomeSource.local)
 				Label("Remote", systemImage: "network")
-					.tag(RepositoryWelcomeContainerView.Source.remote)
+					.tag(RepositoryWelcomeSource.remote)
 			}
 			.listStyle(.sidebar)
 		}

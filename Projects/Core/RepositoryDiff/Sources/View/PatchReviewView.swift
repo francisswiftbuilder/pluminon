@@ -1,9 +1,9 @@
-import CoreRepositoryUI
+import CoreRepositoryDiffInterface
 import SwiftUI
 
 public struct PatchReviewView: View {
+	@Environment(\.diffPresentationViews) private var presentationViews
 	@State private var viewerModel = DiffViewerViewModel()
-	@State private var searchModel = RepositorySearchViewModel()
 	private let id: String
 	private let path: String
 	private let patch: String
@@ -17,19 +17,19 @@ public struct PatchReviewView: View {
 	public var body: some View {
 		VStack(spacing: 0) {
 			if patch.contains("GIT binary patch") {
-				EmptyStateView(
+				presentationViews.empty(
 					title: "Binary File",
 					message: "Included as a whole file.",
 					systemImage: "doc")
 			} else if !viewerModel.hasParsed(viewerInput) {
-				LoadingStateView(title: "Loading Change")
+				presentationViews.loading(title: "Loading Change")
 			} else if let presentation = viewerModel.presentation, !presentation.document.lines.isEmpty {
 				DiffUnifiedView(
 					document: presentation.document, hunks: presentation.hunks,
-					filePath: path, searchModel: searchModel, lineAction: nil, hunkActions: [],
+					filePath: path, searchModel: nil, lineAction: nil, hunkActions: [],
 					isApplyingAction: false, onApplyLine: { _, _ in }, onApplyHunk: { _, _ in })
 			} else {
-				EmptyStateView(
+				presentationViews.empty(
 					title: "No Text Changes", message: "This change has no text diff to display.",
 					systemImage: "doc")
 			}

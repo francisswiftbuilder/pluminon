@@ -1,0 +1,20 @@
+import DomainRepositoryChangesInterface
+import DomainRepositoryCommitInterface
+import DomainRepositoryConflictsInterface
+import DomainRepositoryContentInterface
+import DomainRepositoryDiffInterface
+import DomainRepositoryHistoryInterface
+import DomainRepositoryOpeningInterface
+import DomainRepositoryOperationsInterface
+import DomainRepositoryReferencesInterface
+import DomainRepositoryRemotesInterface
+import DomainRepositoryStashesInterface
+import DomainRepositorySyncInterface
+import DomainRepositoryTreeInterface
+
+protocol GitRepository:
+	GitRepositoryOpening, GitContentRepository, GitDiffRepository, GitChangesRepository,
+	GitCommitRepository, GitHistoryRepository, GitReferencesRepository, GitSyncRepository,
+	GitRemotesRepository, GitOperationsRepository, GitConflictsRepository, GitStashesRepository,
+	GitTreeRepository
+{}

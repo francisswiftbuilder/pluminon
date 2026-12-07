@@ -1,5 +1,5 @@
 import AppKit
-import DomainGitInterface
+import DomainRepositoryTabsInterface
 import SwiftUI
 import Testing
 
@@ -191,7 +191,7 @@ struct NativeWindowTabCoordinatorTests {
 		let background = makeRepository(position: 1, isSelected: false)
 		let model = makeRepositoryTabsViewModel(
 			savedRepositoryStore: SavedRepositoryStoreSpy(repositories: [primary, background]))
-		let account = GitAccountViewModel()
+		let account = AppDIContainer.makeGitAccountViewModel()
 		let makeRootView: NativeWindowTabCoordinator.RootViewFactory = { id in
 			AnyView(
 				RepositoryTabsView(
@@ -265,7 +265,7 @@ struct NativeWindowTabCoordinatorTests {
 		let repository = makeRepository()
 		let viewModel = makeRepositoryTabsViewModel(
 			savedRepositoryStore: SavedRepositoryStoreSpy(repositories: [repository]))
-		let account = GitAccountViewModel()
+		let account = AppDIContainer.makeGitAccountViewModel()
 		let makeRootView: NativeWindowTabCoordinator.RootViewFactory = { repositoryID in
 			AnyView(
 				RepositoryTabsView(

@@ -1,4 +1,7 @@
 import FeatureRepositoryOperations
+import FeatureRepositoryReferences
+import FeatureRepositoryRemotes
+import FeatureRepositorySync
 import SwiftUI
 
 struct WorkspaceView: View {
@@ -17,6 +20,7 @@ struct WorkspaceView: View {
 							changesViewModel: workspace.changesViewModel,
 							changesDiffViewModel: workspace.changesDiffViewModel,
 							commitViewModel: workspace.commitViewModel,
+							planningViewModel: workspace.planningViewModel,
 							conflictViewModel: workspace.conflictViewModel,
 							historyViewModel: workspace.historyViewModel,
 							operationViewModel: workspace.operationViewModel,
@@ -26,9 +30,9 @@ struct WorkspaceView: View {
 							stashesViewModel: workspace.stashesViewModel,
 							treeViewModel: workspace.treeViewModel,
 							diffPreferences: workspace.diffPreferences,
-							changesDiffSearchViewModel: workspace.changesDiffSearchViewModel,
-							historyDiffSearchViewModel: workspace.historyDiffSearchViewModel,
-							stashesDiffSearchViewModel: workspace.stashesDiffSearchViewModel,
+							changesDiffSearchState: workspace.changesDiffSearchState,
+							historyDiffSearchState: workspace.historyDiffSearchState,
+							stashesDiffSearchState: workspace.stashesDiffSearchState,
 							commitActions: workspace.commitActions
 						)
 					}

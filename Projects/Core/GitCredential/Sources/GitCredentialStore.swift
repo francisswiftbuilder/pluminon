@@ -1,3 +1,4 @@
+import CoreGitCredentialInterface
 import Foundation
 import Security
 
@@ -25,7 +26,7 @@ public final class GitCredentialStore: GitCredentialPersisting, Sendable {
 	private let diagnosticHandler: @Sendable (GitCredentialStoreError) -> Void
 
 	public convenience init(
-		service: String = PluminonRuntimeConfiguration.credentialNamespace + ".GitCredential.Isolated"
+		service: String = "com.francisswiftbuilder.pluminon.GitCredential.Isolated"
 	) {
 		self.init(
 			service: service,

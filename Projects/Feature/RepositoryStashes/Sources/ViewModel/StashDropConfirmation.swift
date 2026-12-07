@@ -1,5 +1,5 @@
-import DomainGitInterface
 import Foundation
+import SharedRepositoryStateInterface
 
 struct StashDropConfirmation: Equatable {
 	let stash: GitStash

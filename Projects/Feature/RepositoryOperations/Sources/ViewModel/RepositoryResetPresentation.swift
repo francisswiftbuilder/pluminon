@@ -1,5 +1,6 @@
-import DomainGitInterface
+import DomainRepositoryOperationsInterface
 import Foundation
+import SharedRepositoryStateInterface
 
 struct RepositoryResetPresentation: Identifiable {
 	let id = UUID()

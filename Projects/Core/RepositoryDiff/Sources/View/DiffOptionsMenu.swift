@@ -1,4 +1,5 @@
-import DomainGitInterface
+import CoreRepositoryDiffInterface
+import SharedGitDiffInterface
 import SwiftUI
 
 struct DiffOptionsMenu: View {

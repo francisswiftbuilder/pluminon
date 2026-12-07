@@ -1,5 +1,4 @@
 import AppKit
-import DomainGitInterface
 import Foundation
 import SwiftUI
 

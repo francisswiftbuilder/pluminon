@@ -1,10 +1,11 @@
-import CoreRepositoryUI
-import DomainGitInterface
+import CoreRepositoryDiffInterface
+import SharedGitDiffInterface
 import SwiftUI
 
 public struct CommitDiffView: View {
+	@Environment(\.diffPresentationViews) private var presentationViews
 	@State private var viewerModel = DiffViewerViewModel()
-	private let searchModel: RepositorySearchViewModel
+	private let searchModel: any DiffSearchState
 	@Binding var options: GitDiffOptions
 	@Binding var presentationMode: DiffPresentationMode
 	let file: CommitDiffFile?
@@ -16,7 +17,7 @@ public struct CommitDiffView: View {
 	let onOptionsChanged: () -> Void
 
 	public init(
-		searchModel: RepositorySearchViewModel,
+		searchModel: any DiffSearchState,
 		options: Binding<GitDiffOptions>,
 		presentationMode: Binding<DiffPresentationMode>,
 		file: CommitDiffFile?,
@@ -124,7 +125,7 @@ public struct CommitDiffView: View {
 	@ViewBuilder
 	private var diffContent: some View {
 		if isLoading {
-			LoadingStateView(title: "Loading Commit Diff")
+			presentationViews.loading(title: "Loading Commit Diff")
 		} else if file != nil {
 			if let imageDiff {
 				ImageDiffView(
@@ -133,15 +134,15 @@ public struct CommitDiffView: View {
 					afterTitle: afterImageTitle
 				)
 			} else if isImageFile {
-				EmptyStateView(
+				presentationViews.empty(
 					title: "Image Preview Unavailable",
 					message: "Neither revision contains a supported image.",
 					systemImage: "photo.badge.exclamationmark"
 				)
 			} else if viewerModel.presentation == nil {
-				LoadingStateView(title: "Loading Commit Diff")
+				presentationViews.loading(title: "Loading Commit Diff")
 			} else if viewerModel.presentation?.document.lines.isEmpty == true {
-				EmptyStateView(
+				presentationViews.empty(
 					title: "No Text Diff",
 					systemImage: "doc"
 				)
@@ -161,7 +162,7 @@ public struct CommitDiffView: View {
 				.id(presentation.revision)
 			}
 		} else {
-			EmptyStateView(
+			presentationViews.empty(
 				title: "No File Selected",
 				systemImage: "doc.text.magnifyingglass"
 			)

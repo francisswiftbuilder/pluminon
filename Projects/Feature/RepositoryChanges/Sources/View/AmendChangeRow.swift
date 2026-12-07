@@ -1,4 +1,4 @@
-import DomainGitInterface
+import SharedRepositoryStateInterface
 import SwiftUI
 
 struct AmendChangeRow: View {

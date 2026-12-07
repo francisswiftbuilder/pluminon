@@ -1,4 +1,4 @@
-import DomainGitInterface
+import SharedRepositoryStateInterface
 
 enum PendingMainlineAction: Identifiable {
 	case cherryPick(GitCommit)

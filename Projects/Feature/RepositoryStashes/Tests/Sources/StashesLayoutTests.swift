@@ -1,6 +1,7 @@
 import AppKit
-import CoreRepositoryDiff
-import DomainGitInterface
+import CoreRepositoryDiffInterface
+import SharedGitDiffInterface
+import SharedRepositoryStateInterface
 import SwiftUI
 import Testing
 
@@ -8,6 +9,16 @@ import Testing
 
 @MainActor
 struct StashesLayoutTests {
+	private final class LayoutSearchState: DiffSearchState {
+		let query = ""
+		let isPresented = false
+		let currentMatchID: String? = nil
+		let currentSourceID: Int? = nil
+
+		func activeRange(for sourceID: Int) -> DiffTextRange? { nil }
+		func update(sources: [RepositorySearchSource]) {}
+	}
+
 	@Test(arguments: [540.0, 980.0, 1400.0], [ColorScheme.light, .dark])
 	func selectedStashUsesTwoPanesAboveTheActionBar(width: Double, colorScheme: ColorScheme)
 		async throws
@@ -34,7 +45,8 @@ struct StashesLayoutTests {
 		let controller = NSHostingController(
 			rootView:
 				StashesView(
-					diffSearchViewModel: RepositorySearchViewModel(), stashesViewModel: model,
+					diffSearchViewModel: LayoutSearchState(),
+					stashesViewModel: model,
 					diffPreferences: preferences, onDiffOptionsChanged: {}
 				)
 				.frame(width: width, height: 560)

@@ -1,8 +1,12 @@
-import DomainGitInterface
+import DomainRepositoryConflictsInterface
 import Foundation
+import SharedGitDiffInterface
+import SharedRepositoryStateInterface
 import Testing
 
 @testable import FeatureRepositoryChanges
+@testable import FeatureRepositoryChangesDiff
+@testable import FeatureRepositoryConflicts
 @testable import FeatureRepositoryStashes
 @testable import Pluminon
 

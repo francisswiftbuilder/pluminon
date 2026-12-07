@@ -1,4 +1,5 @@
 import AppKit
+import CoreRepositoryDiffInterface
 import Foundation
 
 struct DiffHunk: Identifiable, Equatable, Sendable {

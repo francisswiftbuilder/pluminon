@@ -1,7 +1,7 @@
 import AppKit
-import DomainGitInterface
 import Foundation
 import Observation
+import SharedGitDiffInterface
 
 @MainActor
 @Observable

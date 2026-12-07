@@ -1,5 +1,7 @@
 import Foundation
 
+@testable import FeatureRepositoryStashes
+
 actor StashesUseCaseGate {
 	private var pendingCalls: [Int: CheckedContinuation<Void, Never>] = [:]
 	private var resumedCalls: Set<Int> = []

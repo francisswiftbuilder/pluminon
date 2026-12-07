@@ -1,11 +1,28 @@
-import DomainGitInterface
+import DomainRepositoryChangesInterface
+import DomainRepositoryCommitInterface
+import DomainRepositoryCommitPlanningInterface
+import DomainRepositoryConflictsInterface
+import DomainRepositoryContentInterface
+import DomainRepositoryDiffInterface
+import DomainRepositoryOperationsInterface
+import DomainRepositoryReferencesInterface
+import DomainRepositoryRemotesInterface
+import DomainRepositoryStashesInterface
+import DomainRepositorySyncInterface
+import DomainRepositoryTreeInterface
 
 struct RepositoryWorkspaceAssemblyDependencies {
 	let contentUseCase: any RepositoryContentUseCase
 	let changesUseCase: any RepositoryChangesUseCase
+	let diffUseCase: any RepositoryDiffUseCase
+	let commitUseCase: any RepositoryCommitUseCase
 	let referencesUseCase: any RepositoryReferencesUseCase
+	let remotesUseCase: any RepositoryRemotesUseCase
+	let syncUseCase: any RepositorySyncUseCase
 	let stashesUseCase: any RepositoryStashesUseCase
 	let operationsUseCase: any RepositoryOperationsUseCase
+	let conflictsUseCase: any RepositoryConflictsUseCase
+	let treeUseCase: any RepositoryTreeUseCase
 	let externalEditorOpener: (any RepositoryExternalEditorOpening)?
 	var commitPlanningUseCase: (any RepositoryCommitPlanningUseCase)? = nil
 }

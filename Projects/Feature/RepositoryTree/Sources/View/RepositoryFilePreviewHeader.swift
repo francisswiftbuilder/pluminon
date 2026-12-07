@@ -1,6 +1,6 @@
 import AppKit
-import DomainGitInterface
 import Foundation
+import SharedRepositoryStateInterface
 import SwiftUI
 
 struct RepositoryFilePreviewHeader: View {

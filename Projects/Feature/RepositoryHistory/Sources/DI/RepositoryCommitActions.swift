@@ -1,4 +1,4 @@
-import DomainGitInterface
+import SharedRepositoryStateInterface
 
 @MainActor
 public struct RepositoryCommitActions {

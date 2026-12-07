@@ -1,7 +1,7 @@
 import AppKit
 import CoreRepositoryUI
-import DomainGitInterface
 import Foundation
+import SharedRepositoryStateInterface
 import SwiftUI
 
 struct RepositoryFilePreviewPane: View {

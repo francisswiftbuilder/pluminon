@@ -1,5 +1,6 @@
-import DomainGitInterface
+import DomainRepositorySyncInterface
 import Foundation
+import SharedGitDiffInterface
 
 enum GitRepositoryRecorderEvent: Equatable, Sendable {
 	case repositoryRoot(URL)

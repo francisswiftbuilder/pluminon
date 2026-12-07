@@ -1,4 +1,5 @@
-import FeatureRepositoryOperations
+import FeatureRepositoryRemotes
+import FeatureRepositorySync
 import SwiftUI
 
 struct RepositoryFetchToolbarControl: View {

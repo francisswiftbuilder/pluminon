@@ -1,4 +1,6 @@
+import CoreGitCredentialInterface
 import Foundation
+import SharedGitHubInterface
 
 public struct GitCredentialHelper: Sendable {
 	private enum GitHubAccount {

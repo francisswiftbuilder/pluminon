@@ -1,10 +1,11 @@
-import CoreRepositoryDiff
-import DomainGitInterface
 import Foundation
 import Observation
+import SharedRepositoryStateInterface
 import SwiftUI
 import Testing
 
+@testable import CoreRepositoryDiff
+@testable import CoreRepositorySearch
 @testable import FeatureRepositoryHistory
 @testable import Pluminon
 
@@ -38,7 +39,7 @@ struct RepositoryObservationTests {
 		model.selectedCommitFileID = model.selectedCommitFiles.first?.id
 		let search = RepositorySearchViewModel()
 		let history = HistoryView(
-			diffSearchViewModel: search, historyViewModel: model,
+			diffSearchViewModel: RepositoryDiffSearchState(model: search), historyViewModel: model,
 			diffPreferences: workspace.diffPreferences, repositoryName: "Pluminon",
 			currentBranchStatus: "main", operationState: .normal, isOperationLoading: false,
 			canCheckoutCommit: true, remoteNames: [],
@@ -47,7 +48,8 @@ struct RepositoryObservationTests {
 				checkoutCommit: { _ in }, createTag: { _ in }, reset: { _ in }),
 			onDiffOptionsChanged: {})
 		let preview = HistoryCommitDiffView(
-			historyViewModel: model, searchViewModel: search, preferences: workspace.diffPreferences,
+			historyViewModel: model, searchViewModel: RepositoryDiffSearchState(model: search),
+			preferences: workspace.diffPreferences,
 			onOptionsChanged: {})
 		await confirmation("Preview changes preserve the split contents", expectedCount: 0) {
 			splitChanged in

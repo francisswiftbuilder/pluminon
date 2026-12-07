@@ -1,7 +1,27 @@
-import DomainGit
-import DomainGitInterface
+import DomainRepositoryChangesInterface
+import DomainRepositoryConflictsInterface
+import DomainRepositoryOperationsInterface
+import DomainRepositoryReferencesInterface
+import DomainRepositoryStashesInterface
+import DomainRepositorySyncInterface
+import DomainRepositoryTabsInterface
 import Foundation
+import SharedGitDiffInterface
+import SharedGitErrorInterface
+import SharedRepositoryStateInterface
 
+@testable import DomainRepositoryChanges
+@testable import DomainRepositoryCommit
+@testable import DomainRepositoryConflicts
+@testable import DomainRepositoryContent
+@testable import DomainRepositoryDiff
+@testable import DomainRepositoryOperations
+@testable import DomainRepositoryReferences
+@testable import DomainRepositoryRemotes
+@testable import DomainRepositoryStashes
+@testable import DomainRepositorySync
+@testable import DomainRepositoryTabs
+@testable import DomainRepositoryTree
 @testable import Pluminon
 
 struct GitRepositoryStub: GitRepository {
@@ -400,8 +420,9 @@ func makeRepositoryTabsUseCase(
 	savedRepositoryStore: any SavedRepositoryStore = SavedRepositoryStoreSpy(repositories: [])
 ) -> any RepositoryTabsUseCase {
 	DefaultRepositoryTabsUseCase(
-		repository: repository,
-		store: savedRepositoryStore
+		store: savedRepositoryStore,
+		openRepositoryRoot: repository.requestRepositoryRoot,
+		cloneIntoDirectory: repository.requestCloneRepository
 	)
 }
 
@@ -410,26 +431,46 @@ func makeRepositoryWorkspace(
 	repository: any GitRepository = GitRepositoryStub(),
 	externalEditorOpener: (any RepositoryExternalEditorOpening)? = nil
 ) -> RepositoryWorkspace {
-	let contentUseCase = DefaultRepositoryContentUseCase(repository: repository)
+	let contentUseCase = makeRepositoryContentUseCase(repository: repository)
 	return RepositoryWorkspaceAssembly(
 		dependencies: .init(
 			contentUseCase: contentUseCase,
 			changesUseCase: DefaultRepositoryChangesUseCase(
 				repository: repository,
-				content: contentUseCase
+				loadSnapshot: contentUseCase.loadSnapshot
+			),
+			diffUseCase: DefaultRepositoryDiffUseCase(
+				repository: repository
+			),
+			commitUseCase: DefaultRepositoryCommitUseCase(
+				repository: repository,
+				loadSnapshot: contentUseCase.loadSnapshot
 			),
 			referencesUseCase: DefaultRepositoryReferencesUseCase(
 				repository: repository,
-				content: contentUseCase
+				loadSnapshot: contentUseCase.loadSnapshot
+			),
+			remotesUseCase: DefaultRepositoryRemotesUseCase(
+				repository: repository,
+				loadSnapshot: contentUseCase.loadSnapshot
+			),
+			syncUseCase: DefaultRepositorySyncUseCase(
+				repository: repository,
+				loadSnapshot: contentUseCase.loadSnapshot
 			),
 			stashesUseCase: DefaultRepositoryStashesUseCase(
 				repository: repository,
-				content: contentUseCase
+				loadSnapshot: contentUseCase.loadSnapshot
 			),
 			operationsUseCase: DefaultRepositoryOperationsUseCase(
 				repository: repository,
-				content: contentUseCase
+				loadSnapshot: contentUseCase.loadSnapshot
 			),
+			conflictsUseCase: DefaultRepositoryConflictsUseCase(
+				repository: repository,
+				loadSnapshot: contentUseCase.loadSnapshot
+			),
+			treeUseCase: DefaultRepositoryTreeUseCase(repository: repository),
 			externalEditorOpener: externalEditorOpener
 		)
 	)
@@ -441,26 +482,46 @@ func makeRepositoryTabsViewModel(
 	repository: any GitRepository = GitRepositoryStub(),
 	savedRepositoryStore: any SavedRepositoryStore = SavedRepositoryStoreSpy(repositories: [])
 ) -> RepositoryTabsViewModel {
-	let contentUseCase = DefaultRepositoryContentUseCase(repository: repository)
+	let contentUseCase = makeRepositoryContentUseCase(repository: repository)
 	let workspaceAssembly = RepositoryWorkspaceAssembly(
 		dependencies: .init(
 			contentUseCase: contentUseCase,
 			changesUseCase: DefaultRepositoryChangesUseCase(
 				repository: repository,
-				content: contentUseCase
+				loadSnapshot: contentUseCase.loadSnapshot
+			),
+			diffUseCase: DefaultRepositoryDiffUseCase(
+				repository: repository
+			),
+			commitUseCase: DefaultRepositoryCommitUseCase(
+				repository: repository,
+				loadSnapshot: contentUseCase.loadSnapshot
 			),
 			referencesUseCase: DefaultRepositoryReferencesUseCase(
 				repository: repository,
-				content: contentUseCase
+				loadSnapshot: contentUseCase.loadSnapshot
+			),
+			remotesUseCase: DefaultRepositoryRemotesUseCase(
+				repository: repository,
+				loadSnapshot: contentUseCase.loadSnapshot
+			),
+			syncUseCase: DefaultRepositorySyncUseCase(
+				repository: repository,
+				loadSnapshot: contentUseCase.loadSnapshot
 			),
 			stashesUseCase: DefaultRepositoryStashesUseCase(
 				repository: repository,
-				content: contentUseCase
+				loadSnapshot: contentUseCase.loadSnapshot
 			),
 			operationsUseCase: DefaultRepositoryOperationsUseCase(
 				repository: repository,
-				content: contentUseCase
+				loadSnapshot: contentUseCase.loadSnapshot
 			),
+			conflictsUseCase: DefaultRepositoryConflictsUseCase(
+				repository: repository,
+				loadSnapshot: contentUseCase.loadSnapshot
+			),
+			treeUseCase: DefaultRepositoryTreeUseCase(repository: repository),
 			externalEditorOpener: nil
 		)
 	)
@@ -475,4 +536,11 @@ func makeRepositoryTabsViewModel(
 			}
 		)
 	)
+}
+
+func makeRepositoryContentUseCase(repository: any GitRepository) -> DefaultRepositoryContentUseCase
+{
+	DefaultRepositoryContentUseCase(
+		repository: repository, readHistory: repository.requestCommitHistory,
+		readTree: repository.requestFileTree)
 }

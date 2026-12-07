@@ -1,7 +1,12 @@
-import DomainGitInterface
+import DomainRepositoryChangesInterface
+import DomainRepositoryDiffInterface
 import Foundation
+import SharedGitDiffInterface
+import SharedRepositoryStateInterface
 
-actor HistoryChangesUseCaseStub: RepositoryChangesUseCase {
+@testable import FeatureRepositoryHistory
+
+actor HistoryChangesUseCaseStub: RepositoryDiffUseCase {
 	private var commitDiffRequests: [String] = []
 	private let commitDiffs: [String: String]
 	private let commitDiffOperation: (@Sendable (GitCommit) async throws -> String)?

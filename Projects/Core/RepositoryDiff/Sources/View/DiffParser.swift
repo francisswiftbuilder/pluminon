@@ -1,4 +1,4 @@
-import DomainGitInterface
+import SharedGitDiffInterface
 import SwiftUI
 
 public enum DiffParser {

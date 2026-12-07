@@ -1,8 +1,9 @@
-import DomainGitInterface
+import DomainRepositoryTabsInterface
 import Foundation
+import SharedGitErrorInterface
 import Testing
 
-@testable import FeatureRepositoryChanges
+@testable import FeatureRepositoryCommit
 @testable import Pluminon
 
 @MainActor

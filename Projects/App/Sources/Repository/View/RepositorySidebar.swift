@@ -1,7 +1,11 @@
-import DomainGitInterface
 import FeatureRepositoryChanges
 import FeatureRepositoryOperations
+import FeatureRepositoryReferences
+import FeatureRepositoryRemotes
+import FeatureRepositorySidebar
+import FeatureRepositorySidebarInterface
 import FeatureRepositoryStashes
+import SharedRepositoryStateInterface
 import SwiftUI
 
 struct RepositorySidebar: View {
@@ -15,11 +19,18 @@ struct RepositorySidebar: View {
 	var body: some View {
 		List(selection: selectedItemBinding) {
 			RepositoryNavigationRows(
-				navigation: navigation,
-				changesViewModel: changesViewModel,
-				referencesViewModel: referencesViewModel,
-				remotesViewModel: remotesViewModel,
-				stashesViewModel: stashesViewModel
+				content: .init(
+					changeCount: changesViewModel.changes.count, branches: referencesViewModel.branches,
+					tags: referencesViewModel.tags, remotes: remotesViewModel.remotes,
+					remoteBranches: remotesViewModel.remoteBranches, stashes: stashesViewModel.stashes
+				),
+				actions: .init(
+					select: navigation.selectSidebarItem,
+					createBranch: { referencesViewModel.didPresentNewBranch() },
+					addRemote: remotesViewModel.didPresentAddRemote,
+					isExpanded: { navigation.expandedGroups.contains($0) },
+					setExpanded: { navigation.setSidebarGroup($0, isExpanded: $1) }
+				)
 			)
 		}
 		.listStyle(.sidebar)

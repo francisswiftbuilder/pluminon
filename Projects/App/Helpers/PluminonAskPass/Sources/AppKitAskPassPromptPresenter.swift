@@ -1,5 +1,6 @@
 import AppKit
 import CoreGitCredential
+import CoreGitCredentialInterface
 import Foundation
 
 @MainActor

@@ -1,4 +1,4 @@
-import DomainGitInterface
+import SharedRepositoryStateInterface
 
 struct ChangesSnapshotState: Equatable {
 	let changes: [WorkingTreeChange]

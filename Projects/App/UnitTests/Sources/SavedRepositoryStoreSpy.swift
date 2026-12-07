@@ -1,4 +1,4 @@
-import DomainGitInterface
+import DomainRepositoryTabsInterface
 import Foundation
 
 @MainActor

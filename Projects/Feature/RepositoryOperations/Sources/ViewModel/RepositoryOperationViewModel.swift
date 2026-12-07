@@ -1,44 +1,16 @@
-import DomainGitInterface
+import DomainRepositoryContentInterface
+import DomainRepositoryOperationsInterface
+import FeatureRepositoryOperationsInterface
 import Foundation
 import Observation
+import SharedRepositoryStateInterface
 
 @MainActor
 @Observable
 public final class RepositoryOperationViewModel {
-	public struct Actions {
-		public let didProduceSnapshot: @MainActor (RepositorySnapshot) -> Void
-		public let didReceiveError: @MainActor (String) -> Void
-		public let didRequestViewConflicts: @MainActor (GitConflict) -> Void
+	public typealias Actions = RepositoryOperationActions
 
-		public init(
-			didProduceSnapshot: @escaping @MainActor (RepositorySnapshot) -> Void,
-			didReceiveError: @escaping @MainActor (String) -> Void,
-			didRequestViewConflicts: @escaping @MainActor (GitConflict) -> Void
-		) {
-			self.didProduceSnapshot = didProduceSnapshot
-			self.didReceiveError = didReceiveError
-			self.didRequestViewConflicts = didRequestViewConflicts
-		}
-	}
-
-	public struct Dependencies {
-		public let contentUseCase: any RepositoryContentUseCase
-		public let referencesUseCase: any RepositoryReferencesUseCase
-		public let operationsUseCase: (any RepositoryOperationsUseCase)?
-		public let repositoryURL: @MainActor () -> URL?
-
-		public init(
-			contentUseCase: any RepositoryContentUseCase,
-			referencesUseCase: any RepositoryReferencesUseCase,
-			operationsUseCase: (any RepositoryOperationsUseCase)?,
-			repositoryURL: @escaping @MainActor () -> URL?
-		) {
-			self.contentUseCase = contentUseCase
-			self.referencesUseCase = referencesUseCase
-			self.operationsUseCase = operationsUseCase
-			self.repositoryURL = repositoryURL
-		}
-	}
+	public typealias Dependencies = RepositoryOperationDependencies
 
 	public private(set) var operationState: RepositoryOperationState = .normal
 	public private(set) var isLoading = false
@@ -66,10 +38,6 @@ public final class RepositoryOperationViewModel {
 
 	private var contentUseCase: any RepositoryContentUseCase {
 		dependencies.contentUseCase
-	}
-
-	private var referencesUseCase: any RepositoryReferencesUseCase {
-		dependencies.referencesUseCase
 	}
 
 	private var operationsUseCase: (any RepositoryOperationsUseCase)? {
@@ -157,7 +125,7 @@ public final class RepositoryOperationViewModel {
 		else {
 			return
 		}
-		let referencesUseCase = referencesUseCase
+		let referencesUseCase = dependencies.referencesUseCase
 		requestMutation {
 			try await referencesUseCase.mergeBranch(
 				named: branch.name, expecting: currentBranch, at: repositoryURL)

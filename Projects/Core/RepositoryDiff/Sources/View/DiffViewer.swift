@@ -1,8 +1,10 @@
-import DomainGitInterface
+import CoreRepositoryDiffInterface
+import SharedGitDiffInterface
 import SwiftUI
 
 struct DiffViewer: View {
-	let searchModel: RepositorySearchViewModel
+	@Environment(\.diffPresentationViews) private var presentationViews
+	let searchModel: (any DiffSearchState)?
 	let document: DiffDocument
 	let hunks: [DiffHunk]
 	let presentationMode: DiffPresentationMode
@@ -14,7 +16,7 @@ struct DiffViewer: View {
 	let onApplyHunk: (GitDiffHunkSelection, GitDiffHunkAction) -> Void
 
 	var body: some View {
-		Group {
+		let content = Group {
 			switch presentationMode {
 			case .sideBySide:
 				DiffSideBySideView(
@@ -42,17 +44,18 @@ struct DiffViewer: View {
 			}
 		}
 		.safeAreaInset(edge: .top) {
-			if searchModel.isPresented {
-				RepositoryFindBar(model: searchModel, prompt: "Find in Diff")
+			if let searchModel, searchModel.isPresented {
+				presentationViews.searchBar(for: searchModel)
 			}
 		}
-		.focusedSceneValue(\.repositoryFindActions, searchModel)
 		.onAppear { updateSearchSources() }
 		.onChange(of: document) { _, _ in updateSearchSources() }
+		if let searchModel { return presentationViews.focus(AnyView(content), on: searchModel) }
+		return AnyView(content)
 	}
 
 	private func updateSearchSources() {
-		searchModel.update(
+		searchModel?.update(
 			sources: document.lines.map {
 				RepositorySearchSource(id: $0.id, text: $0.sourceText)
 			}
@@ -69,7 +72,7 @@ struct DiffViewer: View {
 		"""
 	let document = DiffDocument(lines: DiffParser.parse(diff))
 	DiffViewer(
-		searchModel: RepositorySearchViewModel(),
+		searchModel: nil,
 		document: document,
 		hunks: (try? DiffHunk.build(from: document)) ?? [],
 		presentationMode: .sideBySide,

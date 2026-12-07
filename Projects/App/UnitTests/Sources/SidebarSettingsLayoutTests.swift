@@ -1,9 +1,14 @@
 import AppKit
-import DomainGitInterface
+import FeatureRepositorySidebarInterface
+import SharedRepositoryStateInterface
 import SwiftUI
 import Testing
 
 @testable import CoreGitCredential
+@testable import CoreRuntimeConfiguration
+@testable import DataGitHub
+@testable import FeatureGitAccount
+@testable import FeatureSettings
 @testable import Pluminon
 
 @MainActor
@@ -120,7 +125,8 @@ struct SidebarSettingsLayoutTests {
 		let directory = FileManager.default.temporaryDirectory.appending(path: suite)
 		defer { try? FileManager.default.removeItem(at: directory) }
 		let viewModel = GitAccountViewModel(
-			store: store, defaults: defaults, configurationURL: directory.appending(path: "config"))
+			store: store, client: GitHubAuthenticationClient(), defaults: defaults,
+			configurationURL: directory.appending(path: "config"))
 		viewModel.load()
 		if scenario == "add" { viewModel.beginAddingAccount() }
 		if scenario == "replace" { viewModel.beginReplacingToken() }
@@ -130,7 +136,8 @@ struct SidebarSettingsLayoutTests {
 		switch scenario {
 		case "general":
 			size = .init(width: 540, height: 420)
-			view = AnyView(GeneralSettingsView(accountViewModel: viewModel))
+			view = AnyView(
+				GeneralSettingsView { GitIdentitySection(viewModel: viewModel, showsSaveActions: true) })
 		case "add", "replace":
 			size = .init(width: 480, height: 280)
 			view = AnyView(GitAccountTokenSheet(viewModel: viewModel))
@@ -175,8 +182,9 @@ struct SidebarSettingsLayoutTests {
 		let configuration = URLSessionConfiguration.ephemeral
 		configuration.protocolClasses = [GitAccountViewModelTests.AuthenticationURLProtocol.self]
 		let account = GitAccountViewModel(
-			store: store, client: .init(session: URLSession(configuration: configuration)),
-			defaults: defaults)
+			store: store,
+			client: GitHubAuthenticationClient(session: URLSession(configuration: configuration)),
+			defaults: defaults, configurationURL: PluminonRuntimeConfiguration.gitIdentityURL)
 		account.load()
 		let size = CGSize(width: width, height: 520)
 		let controller = NSHostingController(rootView: AnyView(EmptyView()))
@@ -184,7 +192,7 @@ struct SidebarSettingsLayoutTests {
 		window.styleMask.insert(.titled)
 		window.makeKeyAndOrderFront(nil)
 		controller.rootView = AnyView(
-			RepositoryWelcomeContainerView(
+			RepositoryWelcomeView(
 				source: .remote, accountViewModel: account, repositories: [], isWorking: false,
 				onOpenRepository: {},
 				onOpenSavedRepository: { _ in }, onRemoveSavedRepository: { _ in },
@@ -252,7 +260,9 @@ struct SidebarSettingsLayoutTests {
 		let suite = "Pluminon.CloneSearch.\(UUID())"
 		let defaults = try #require(UserDefaults(suiteName: suite))
 		defer { defaults.removePersistentDomain(forName: suite) }
-		let account = GitAccountViewModel(defaults: defaults)
+		let account = GitAccountViewModel(
+			client: GitHubAuthenticationClient(), defaults: defaults,
+			configurationURL: PluminonRuntimeConfiguration.gitIdentityURL)
 		var cloneRequests: [String] = []
 		let size = CGSize(width: 760, height: 520)
 		let controller = NSHostingController(rootView: AnyView(EmptyView()))
@@ -260,7 +270,7 @@ struct SidebarSettingsLayoutTests {
 		window.styleMask.insert(.titled)
 		window.makeKeyAndOrderFront(nil)
 		controller.rootView = AnyView(
-			RepositoryWelcomeContainerView(
+			RepositoryWelcomeView(
 				source: .remote, accountViewModel: account, repositories: [], isWorking: false,
 				onOpenRepository: {},
 				onOpenSavedRepository: { _ in }, onRemoveSavedRepository: { _ in },

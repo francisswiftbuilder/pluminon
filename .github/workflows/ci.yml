@@ -25,14 +25,15 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v2
+      - name: Install Tuist
+        run: brew install --cask tuist
       - name: Generate project
         env:
           TUIST_CODE_SIGN_IDENTITY: ${{ secrets.TUIST_CODE_SIGN_IDENTITY }}
           TUIST_DEVELOPMENT_TEAM: ${{ secrets.TUIST_DEVELOPMENT_TEAM }}
-        run: make generate
+        run: make generate TUIST_GENERATE_ARGS=--no-open
       - name: Verify generated sources are committed
-        run: git diff --exit-code
+        run: test -z "$(git status --porcelain)"
       - name: Build & test
         run: |
           command -v git-lfs >/dev/null || brew install git-lfs
@@ -40,12 +41,11 @@ jobs:
           ./script/test_bundled_git.sh .build/bundled-git/runtime
           ./script/build_workspace_modules.sh Debug
           WORKSPACE=Pluminon.xcworkspace
-          for SCHEME in CoreGitCredential CoreRepositoryDiff DataGit \
-            FeatureRepositoryChanges FeatureRepositoryHistory FeatureRepositoryOperations \
-            FeatureRepositoryStashes FeatureRepositoryTree AppTests; do
+          SCHEMES="$(make -s module-test-schemes)"
+          while IFS= read -r SCHEME; do
             xcodebuild test \
               -workspace "$WORKSPACE" \
               -scheme "$SCHEME" \
               -destination 'platform=macOS' \
               CODE_SIGNING_ALLOWED=NO
-          done
+          done <<< "$SCHEMES"

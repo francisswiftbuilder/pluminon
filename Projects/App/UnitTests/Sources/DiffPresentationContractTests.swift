@@ -1,11 +1,13 @@
 import AppKit
-import DomainGitInterface
+import CoreRepositoryDiffInterface
 import Foundation
+import SharedGitDiffInterface
+import SharedRepositoryStateInterface
 import SwiftUI
 import Testing
 
 @testable import CoreRepositoryDiff
-@testable import FeatureRepositoryChanges
+@testable import CoreRepositorySearch
 @testable import Pluminon
 
 @MainActor
@@ -30,7 +32,7 @@ struct DiffPresentationContractTests {
 
 		workspace.viewModel.didChooseRepository(URL(fileURLWithPath: "/tmp/Pluminon"))
 		try await waitUntil { await gate.callCount(of: label) == 1 }
-		let searchModel = workspace.changesDiffSearchViewModel
+		let searchModel = workspace.changesDiffSearchState.model
 		searchModel.update(
 			sources: [RepositorySearchSource(id: 1, text: "layout search state")]
 		)
@@ -208,7 +210,8 @@ struct DiffPresentationContractTests {
 
 	@Test
 	func testLayoutChangeKeepsCallerOwnedSearchState() async throws {
-		let searchModel = RepositorySearchViewModel()
+		let searchState = makeRepositoryWorkspace().changesDiffSearchState
+		let searchModel = searchState.model
 		let document = DiffDocument(lines: DiffParser.parse(Self.diff(lineCount: 8)))
 		let hunks = try DiffHunk.build(from: document)
 		searchModel.update(
@@ -222,7 +225,7 @@ struct DiffPresentationContractTests {
 		let selectedMatch = searchModel.currentMatch
 
 		let sideBySide = DiffViewer(
-			searchModel: searchModel,
+			searchModel: searchState,
 			document: document,
 			hunks: hunks,
 			presentationMode: .sideBySide,
@@ -234,7 +237,7 @@ struct DiffPresentationContractTests {
 			onApplyHunk: { _, _ in }
 		)
 		let unified = DiffViewer(
-			searchModel: searchModel,
+			searchModel: searchState,
 			document: document,
 			hunks: hunks,
 			presentationMode: .unified,
@@ -246,8 +249,8 @@ struct DiffPresentationContractTests {
 			onApplyHunk: { _, _ in }
 		)
 
-		#expect(sideBySide.searchModel === searchModel)
-		#expect(unified.searchModel === searchModel)
+		#expect(sideBySide.searchModel === searchState)
+		#expect(unified.searchModel === searchState)
 		#expect(searchModel.query == "added")
 		#expect(searchModel.currentMatch == selectedMatch)
 	}
@@ -322,7 +325,7 @@ struct DiffPresentationContractTests {
 		let searchModel = RepositorySearchViewModel()
 		let controller = NSHostingController(
 			rootView: DiffViewer(
-				searchModel: searchModel, document: presentation.document,
+				searchModel: RepositoryDiffSearchState(model: searchModel), document: presentation.document,
 				hunks: presentation.hunks, presentationMode: mode, filePath: "Sources/App.swift",
 				lineAction: nil, hunkActions: [], isApplyingAction: false,
 				onApplyLine: { _, _ in }, onApplyHunk: { _, _ in }
