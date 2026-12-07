@@ -1,10 +1,13 @@
-import CoreRepositoryDiff
+import CoreRepositoryDiffInterface
 import FeatureRepositoryHistory
 import FeatureRepositoryOperations
+import FeatureRepositoryReferences
+import FeatureRepositoryRemotes
+import FeatureRepositorySync
 import SwiftUI
 
 struct RepositoryHistoryDetailView: View {
-	let diffSearchViewModel: RepositorySearchViewModel
+	let diffSearchState: any DiffSearchState
 	let historyViewModel: HistoryViewModel
 	private let operationViewModel: RepositoryOperationViewModel
 	private let referencesViewModel: RepositoryReferencesViewModel
@@ -16,7 +19,7 @@ struct RepositoryHistoryDetailView: View {
 	let onDiffOptionsChanged: () -> Void
 
 	init(
-		diffSearchViewModel: RepositorySearchViewModel,
+		diffSearchState: any DiffSearchState,
 		historyViewModel: HistoryViewModel,
 		operationViewModel: RepositoryOperationViewModel,
 		referencesViewModel: RepositoryReferencesViewModel,
@@ -27,7 +30,7 @@ struct RepositoryHistoryDetailView: View {
 		commitActions: RepositoryCommitActions,
 		onDiffOptionsChanged: @escaping () -> Void
 	) {
-		self.diffSearchViewModel = diffSearchViewModel
+		self.diffSearchState = diffSearchState
 		self.historyViewModel = historyViewModel
 		self.operationViewModel = operationViewModel
 		self.referencesViewModel = referencesViewModel
@@ -41,7 +44,7 @@ struct RepositoryHistoryDetailView: View {
 
 	var body: some View {
 		HistoryView(
-			diffSearchViewModel: diffSearchViewModel,
+			diffSearchViewModel: diffSearchState,
 			historyViewModel: historyViewModel,
 			diffPreferences: diffPreferences,
 			repositoryName: repositoryName,

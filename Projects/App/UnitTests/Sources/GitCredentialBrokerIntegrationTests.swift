@@ -1,9 +1,11 @@
+import CoreGitCredentialInterface
 import Darwin
+import DataGitProcessInterface
 import Foundation
 import Testing
 
 @testable import CoreGitCredential
-@testable import DataGit
+@testable import DataGitProcess
 @testable import Pluminon
 
 @MainActor

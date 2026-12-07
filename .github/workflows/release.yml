@@ -23,11 +23,12 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v2
+      - name: Install Tuist
+        run: brew install --cask tuist
       - name: Generate project
-        run: make generate
+        run: make generate TUIST_GENERATE_ARGS=--no-open
       - name: Verify generated sources are committed
-        run: git diff --exit-code
+        run: test -z "$(git status --porcelain)"
       - name: Package release
         env:
           VERSION: ${{ github.ref_name }}

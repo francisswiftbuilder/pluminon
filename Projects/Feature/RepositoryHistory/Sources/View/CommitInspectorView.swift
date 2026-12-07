@@ -1,6 +1,6 @@
 import CoreRepositoryDiff
 import CoreRepositoryUI
-import DomainGitInterface
+import SharedRepositoryStateInterface
 import SwiftUI
 
 struct CommitInspectorView: View {

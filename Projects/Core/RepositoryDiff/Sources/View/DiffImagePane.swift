@@ -1,8 +1,9 @@
 import AppKit
-import CoreRepositoryUI
+import CoreRepositoryDiffInterface
 import SwiftUI
 
 struct DiffImagePane: View {
+	@Environment(\.diffPresentationViews) private var presentationViews
 	let title: String
 	let image: NSImage?
 	let byteCount: Int?
@@ -36,9 +37,11 @@ struct DiffImagePane: View {
 					.defaultScrollAnchor(.center)
 				}
 			} else if decodingFailed {
-				EmptyStateView(title: "Unsupported Image", systemImage: "photo.badge.exclamationmark")
+				presentationViews.empty(
+					title: "Unsupported Image", systemImage: "photo.badge.exclamationmark")
 			} else {
-				EmptyStateView(title: unavailableMessage, systemImage: "photo.badge.exclamationmark")
+				presentationViews.empty(
+					title: unavailableMessage, systemImage: "photo.badge.exclamationmark")
 			}
 		}
 		.frame(maxWidth: .infinity, maxHeight: .infinity)

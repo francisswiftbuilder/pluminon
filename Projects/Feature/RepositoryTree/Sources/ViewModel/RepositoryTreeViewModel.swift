@@ -1,17 +1,13 @@
-import DomainGitInterface
+import DomainRepositoryTreeInterface
+import FeatureRepositoryTreeInterface
 import Foundation
 import Observation
+import SharedRepositoryStateInterface
 
 @MainActor
 @Observable
 public final class RepositoryTreeViewModel {
-	public struct Dependencies {
-		public let contentUseCase: any RepositoryContentUseCase
-
-		public init(contentUseCase: any RepositoryContentUseCase) {
-			self.contentUseCase = contentUseCase
-		}
-	}
+	public typealias Dependencies = RepositoryTreeDependencies
 
 	private(set) var fileTree: [RepositoryTreeNode] = []
 	private(set) var visibleTreeItems: [RepositoryTreeItem] = []
@@ -143,7 +139,7 @@ public final class RepositoryTreeViewModel {
 
 	@concurrent
 	private static func loadPreview(
-		at path: String, in repositoryURL: URL, using contentUseCase: any RepositoryContentUseCase
+		at path: String, in repositoryURL: URL, using contentUseCase: any RepositoryTreeUseCase
 	) async throws -> RepositoryFilePreview {
 		try Task.checkCancellation()
 		let data = try await contentUseCase.loadFileContents(at: path, in: repositoryURL)

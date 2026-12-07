@@ -1,11 +1,13 @@
 import AppKit
-import CoreRepositoryDiff
-import DomainGitInterface
+import CoreRepositoryDiffInterface
 import Foundation
+import SharedRepositoryStateInterface
 import SwiftUI
 import Testing
 
-@testable import FeatureRepositoryChanges
+@testable import CoreRepositoryDiff
+@testable import CoreRepositorySearch
+@testable import FeatureRepositoryChangesDiff
 @testable import FeatureRepositoryHistory
 @testable import FeatureRepositoryStashes
 @testable import FeatureRepositoryTree
@@ -336,7 +338,8 @@ struct WorkspaceChildViewModelTests {
 
 		let controller = NSHostingController(
 			rootView: HistoryView(
-				diffSearchViewModel: RepositorySearchViewModel(), historyViewModel: model,
+				diffSearchViewModel: RepositoryDiffSearchState(model: RepositorySearchViewModel()),
+				historyViewModel: model,
 				diffPreferences: WorkspaceDiffPreferences(), repositoryName: "Pluminon",
 				currentBranchStatus: "main", operationState: .normal, isOperationLoading: false,
 				canCheckoutCommit: true, remoteNames: [],

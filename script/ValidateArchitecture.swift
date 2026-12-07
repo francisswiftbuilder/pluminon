@@ -36,7 +36,7 @@ register(
 	ProjectTarget(
 		name: "PluminonAskPass",
 		layer: "App",
-		module: "PluminonAskPass",
+		module: "App",
 		isInterface: false
 	),
 	at: rootURL.appending(path: "App/Helpers/PluminonAskPass/Sources").path
@@ -110,11 +110,8 @@ func violation(from source: ProjectTarget, to dependency: ProjectTarget) -> Stri
 	if source.isInterface, !dependency.isInterface {
 		return "an interface target must not depend on an implementation target"
 	}
-	if source.layer == "Feature",
-		dependency.layer == "Feature",
-		source.module != dependency.module
-	{
-		return "a feature must not depend on another feature"
+	if source.layer == dependency.layer && source.module != dependency.module {
+		return "a module must not depend on another module in the same layer"
 	}
 	return nil
 }
@@ -126,12 +123,15 @@ let importRegex = try NSRegularExpression(
 let keys: [URLResourceKey] = [.isRegularFileKey]
 let enumerator = fileManager.enumerator(
 	at: rootURL,
-	includingPropertiesForKeys: keys,
-	options: [.skipsHiddenFiles]
+	includingPropertiesForKeys: keys
 )
 var violations: Set<String> = []
 
 while let fileURL = enumerator?.nextObject() as? URL {
+	if fileURL.lastPathComponent.hasPrefix(".") || fileURL.pathExtension == "xcodeproj" {
+		enumerator?.skipDescendants()
+		continue
+	}
 	guard fileURL.pathExtension == "swift" else { continue }
 	guard let values = try? fileURL.resourceValues(forKeys: Set(keys)), values.isRegularFile == true
 	else {
@@ -164,8 +164,18 @@ let declarationRegex = try NSRegularExpression(
 	pattern: #"^\s*public static var ([A-Za-z0-9_]+)Dependencies:"#
 )
 let dependencyRegex = try NSRegularExpression(
-	pattern: #"^\s*\.([a-z]+)\((implements|interface): \.([A-Za-z0-9_]+)\)"#
+	pattern: #"^\s*\.([a-z]+)\((implements|interface|tests|testing|example): \.([A-Za-z0-9_]+)\)"#
 )
+let localDependencyRegex = try NSRegularExpression(
+	pattern:
+		#"^\s*\.target\(name: (environment\.name|PluminonProduct\.(?:askPassTargetName|appTestsTargetName))\)"#
+)
+let specialTargetNames = ["app": "Pluminon", "appTests": "AppTests", "askPass": "PluminonAskPass"]
+let localTargetNames = [
+	"environment.name": "Pluminon",
+	"PluminonProduct.askPassTargetName": "PluminonAskPass",
+	"PluminonProduct.appTestsTargetName": "AppTests",
+]
 let declarationsURL = URL(fileURLWithPath: fileManager.currentDirectoryPath)
 	.appending(path: "Tuist/ProjectDescriptionHelpers/Dependencies.swift")
 
@@ -182,23 +192,45 @@ func capturedGroups(_ regex: NSRegularExpression, in value: String) -> [String]?
 	}
 }
 
-if let contents = try? String(contentsOf: declarationsURL, encoding: .utf8) {
-	var source: ProjectTarget?
-	for line in contents.split(separator: "\n", omittingEmptySubsequences: false) {
-		let value = String(line)
-		if let groups = capturedGroups(declarationRegex, in: value) {
-			source = targetsByName[capitalizingFirstLetter(groups[0])]
-			continue
+let declarations = try String(contentsOf: declarationsURL, encoding: .utf8)
+var source: ProjectTarget?
+for line in declarations.split(separator: "\n", omittingEmptySubsequences: false) {
+	let value = String(line)
+	if let groups = capturedGroups(declarationRegex, in: value) {
+		let propertyName = groups[0]
+		source =
+			targetsByName[specialTargetNames[propertyName] ?? capitalizingFirstLetter(propertyName)]
+		if source == nil {
+			violations.insert(
+				"Dependencies.swift declares dependencies for unknown target \(propertyName)")
 		}
-		guard let source, let groups = capturedGroups(dependencyRegex, in: value) else { continue }
-		guard let prefix = layerPrefixes[groups[0]] else { continue }
-		let name =
-			prefix + capitalizingFirstLetter(groups[2])
-			+ (groups[1] == "interface" ? "Interface" : "")
-		guard let dependency = targetsByName[name] else { continue }
-		guard let reason = violation(from: source, to: dependency) else { continue }
-		violations.insert("\(source.name) declares \(dependency.name): \(reason)")
+		continue
 	}
+	guard let source else { continue }
+	let name: String
+	if let groups = capturedGroups(dependencyRegex, in: value), let prefix = layerPrefixes[groups[0]]
+	{
+		let suffix = groups[1] == "implements" ? "" : capitalizingFirstLetter(groups[1])
+		name = prefix + capitalizingFirstLetter(groups[2]) + suffix
+	} else if let groups = capturedGroups(localDependencyRegex, in: value),
+		let targetName = localTargetNames[groups[0]]
+	{
+		name = targetName
+	} else {
+		let trimmed = value.trimmingCharacters(in: .whitespaces)
+		if trimmed.hasPrefix(".target(") || trimmed.hasPrefix(".project(")
+			|| layerPrefixes.keys.contains(where: { trimmed.hasPrefix(".\($0)(") })
+		{
+			violations.insert("\(source.name) declares an unrecognized target dependency \(trimmed)")
+		}
+		continue
+	}
+	guard let dependency = targetsByName[name] else {
+		violations.insert("\(source.name) declares unknown target \(name)")
+		continue
+	}
+	guard let reason = violation(from: source, to: dependency) else { continue }
+	violations.insert("\(source.name) declares \(dependency.name): \(reason)")
 }
 
 if violations.isEmpty {

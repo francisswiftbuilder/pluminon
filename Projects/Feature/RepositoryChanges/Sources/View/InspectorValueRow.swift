@@ -1,4 +1,3 @@
-import DomainGitInterface
 import Foundation
 import SwiftUI
 

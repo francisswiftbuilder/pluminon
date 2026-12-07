@@ -1,4 +1,3 @@
-import DomainGitInterface
 import SwiftUI
 
 struct CommitInspectorSection<Content: View>: View {

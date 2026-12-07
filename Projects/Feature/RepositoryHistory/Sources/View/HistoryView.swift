@@ -1,11 +1,11 @@
-import CoreRepositoryDiff
+import CoreRepositoryDiffInterface
 import CoreRepositoryUI
-import DomainGitInterface
+import SharedRepositoryStateInterface
 import SwiftUI
 
 public struct HistoryView: View {
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
-	private let diffSearchViewModel: RepositorySearchViewModel
+	private let diffSearchViewModel: any DiffSearchState
 	private let historyViewModel: HistoryViewModel
 	private let diffPreferences: WorkspaceDiffPreferences
 	let repositoryName: String
@@ -18,7 +18,7 @@ public struct HistoryView: View {
 	let onDiffOptionsChanged: () -> Void
 
 	public init(
-		diffSearchViewModel: RepositorySearchViewModel,
+		diffSearchViewModel: any DiffSearchState,
 		historyViewModel: HistoryViewModel,
 		diffPreferences: WorkspaceDiffPreferences,
 		repositoryName: String,

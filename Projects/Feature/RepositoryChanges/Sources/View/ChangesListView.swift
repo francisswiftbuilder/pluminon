@@ -1,23 +1,25 @@
 import CoreRepositoryUI
-import DomainGitInterface
+import DomainRepositoryDiffInterface
+import SharedGitDiffInterface
+import SharedRepositoryStateInterface
 import SwiftUI
 
-struct ChangesListView: View {
+public struct ChangesListView<ConflictMenuContent: View>: View {
 	@Bindable private var viewModel: ChangesViewModel
-	private let conflictViewModel: ConflictViewModel
-	let repositoryURL: URL?
+	private let onOpenConflict: (GitConflict) -> Void
+	private let conflictActions: (GitConflict) -> ConflictMenuContent
 
-	init(
+	public init(
 		viewModel: ChangesViewModel,
-		conflictViewModel: ConflictViewModel,
-		repositoryURL: URL?
+		onOpenConflict: @escaping (GitConflict) -> Void,
+		@ViewBuilder conflictActions: @escaping (GitConflict) -> ConflictMenuContent
 	) {
 		_viewModel = Bindable(wrappedValue: viewModel)
-		self.conflictViewModel = conflictViewModel
-		self.repositoryURL = repositoryURL
+		self.conflictActions = conflictActions
+		self.onOpenConflict = onOpenConflict
 	}
 
-	var body: some View {
+	public var body: some View {
 		changeList
 			.safeAreaInset(edge: .top, spacing: 0) {
 				VStack(spacing: 0) {
@@ -118,7 +120,7 @@ struct ChangesListView: View {
 			Section {
 				ForEach(viewModel.filteredConflicts) { conflict in
 					ConflictRow(conflict: conflict) {
-						conflictViewModel.didOpenInEditor(conflict)
+						onOpenConflict(conflict)
 					}
 					.tag(WorkspaceChangeSelection.conflict(conflict.path))
 					.listRowSeparator(.hidden)
@@ -217,31 +219,6 @@ struct ChangesListView: View {
 			viewModel.didRequestUnstageFromAmend(changes)
 		}
 		.disabled(viewModel.isLoading)
-	}
-
-	@ViewBuilder
-	private func conflictActions(_ conflict: GitConflict) -> some View {
-		Button(conflictViewModel.oursResolutionLabel, systemImage: "arrow.down.doc") {
-			conflictViewModel.didResolve(conflict, using: .ours)
-		}
-		.disabled(!conflictViewModel.canResolveFile(conflict))
-		Button(conflictViewModel.theirsResolutionLabel, systemImage: "arrow.down.doc.fill") {
-			conflictViewModel.didResolve(conflict, using: .theirs)
-		}
-		.disabled(!conflictViewModel.canResolveFile(conflict))
-		Divider()
-		Button("Mark Resolved", systemImage: "checkmark.circle") {
-			conflictViewModel.didMarkResolved(conflict)
-		}
-		Button("Open in Editor", systemImage: "square.and.pencil") {
-			conflictViewModel.didOpenInEditor(conflict)
-		}
-		.disabled(!conflictFileExists(conflict))
-	}
-
-	private func conflictFileExists(_ conflict: GitConflict) -> Bool {
-		guard let repositoryURL else { return false }
-		return FileManager.default.fileExists(atPath: repositoryURL.appending(path: conflict.path).path)
 	}
 
 	private func contextChanges(

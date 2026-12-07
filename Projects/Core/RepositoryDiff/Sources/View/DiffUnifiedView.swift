@@ -1,4 +1,5 @@
-import DomainGitInterface
+import CoreRepositoryDiffInterface
+import SharedGitDiffInterface
 import SwiftUI
 
 struct DiffUnifiedView: View {
@@ -7,7 +8,7 @@ struct DiffUnifiedView: View {
 	let document: DiffDocument
 	let hunks: [DiffHunk]
 	let filePath: String?
-	let searchModel: RepositorySearchViewModel
+	let searchModel: (any DiffSearchState)?
 	let lineAction: GitDiffLineAction?
 	let hunkActions: [GitDiffHunkAction]
 	let isApplyingAction: Bool
@@ -49,8 +50,8 @@ struct DiffUnifiedView: View {
 				.frame(maxWidth: .infinity, alignment: .leading)
 			}
 			.scrollPosition($scrollPosition)
-			.onChange(of: searchModel.currentMatchID) { _, _ in
-				guard let sourceID = searchModel.currentMatch?.sourceID,
+			.onChange(of: searchModel?.currentMatchID) { _, _ in
+				guard let sourceID = searchModel?.currentSourceID,
 					let center = DiffHunk.verticalCenter(of: sourceID, in: hunks, mode: .unified)
 				else { return }
 				let offset = max(0, center - geometry.size.height / 2)
@@ -71,8 +72,8 @@ struct DiffUnifiedView: View {
 		DiffLineView(
 			line: line,
 			filePath: filePath,
-			searchText: searchModel.query,
-			activeSearchRange: searchModel.activeRange(for: line.id),
+			searchText: searchModel?.query ?? "",
+			activeSearchRange: searchModel?.activeRange(for: line.id),
 			showsOldLineNumbers: showsOldLineNumbers,
 			showsNewLineNumbers: showsNewLineNumbers,
 			lineAction: lineAction,

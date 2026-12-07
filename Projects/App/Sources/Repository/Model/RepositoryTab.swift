@@ -1,4 +1,4 @@
-import DomainGitInterface
+import DomainRepositoryTabsInterface
 
 @MainActor
 final class RepositoryTab: Identifiable {

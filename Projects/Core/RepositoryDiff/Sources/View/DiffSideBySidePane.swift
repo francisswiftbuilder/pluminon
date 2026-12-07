@@ -1,3 +1,4 @@
+import SharedGitDiffInterface
 import SwiftUI
 
 struct DiffSideBySidePane: View {

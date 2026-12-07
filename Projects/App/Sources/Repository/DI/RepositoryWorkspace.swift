@@ -1,8 +1,15 @@
-import CoreRepositoryDiff
+import CoreRepositoryDiffInterface
 import FeatureRepositoryChanges
+import FeatureRepositoryChangesDiff
+import FeatureRepositoryCommit
+import FeatureRepositoryCommitPlanning
+import FeatureRepositoryConflicts
 import FeatureRepositoryHistory
 import FeatureRepositoryOperations
+import FeatureRepositoryReferences
+import FeatureRepositoryRemotes
 import FeatureRepositoryStashes
+import FeatureRepositorySync
 import FeatureRepositoryTree
 
 @MainActor
@@ -11,6 +18,7 @@ final class RepositoryWorkspace {
 	let changesViewModel: ChangesViewModel
 	let changesDiffViewModel: ChangesDiffViewModel
 	let commitViewModel: CommitViewModel
+	let planningViewModel: CommitPlanViewModel?
 	let conflictViewModel: ConflictViewModel
 	let historyViewModel: HistoryViewModel
 	let operationViewModel: RepositoryOperationViewModel
@@ -20,9 +28,9 @@ final class RepositoryWorkspace {
 	let stashesViewModel: StashesViewModel
 	let treeViewModel: RepositoryTreeViewModel
 	let diffPreferences: WorkspaceDiffPreferences
-	let changesDiffSearchViewModel: RepositorySearchViewModel
-	let historyDiffSearchViewModel: RepositorySearchViewModel
-	let stashesDiffSearchViewModel: RepositorySearchViewModel
+	let changesDiffSearchState: RepositoryDiffSearchState
+	let historyDiffSearchState: RepositoryDiffSearchState
+	let stashesDiffSearchState: RepositoryDiffSearchState
 	let commitActions: RepositoryCommitActions
 	let focusedActionsViewModel: RepositoryFocusedActionsViewModel
 
@@ -31,6 +39,7 @@ final class RepositoryWorkspace {
 		changesViewModel: ChangesViewModel,
 		changesDiffViewModel: ChangesDiffViewModel,
 		commitViewModel: CommitViewModel,
+		planningViewModel: CommitPlanViewModel?,
 		conflictViewModel: ConflictViewModel,
 		historyViewModel: HistoryViewModel,
 		operationViewModel: RepositoryOperationViewModel,
@@ -40,9 +49,9 @@ final class RepositoryWorkspace {
 		stashesViewModel: StashesViewModel,
 		treeViewModel: RepositoryTreeViewModel,
 		diffPreferences: WorkspaceDiffPreferences,
-		changesDiffSearchViewModel: RepositorySearchViewModel,
-		historyDiffSearchViewModel: RepositorySearchViewModel,
-		stashesDiffSearchViewModel: RepositorySearchViewModel,
+		changesDiffSearchState: RepositoryDiffSearchState,
+		historyDiffSearchState: RepositoryDiffSearchState,
+		stashesDiffSearchState: RepositoryDiffSearchState,
 		commitActions: RepositoryCommitActions,
 		focusedActionsViewModel: RepositoryFocusedActionsViewModel
 	) {
@@ -50,6 +59,7 @@ final class RepositoryWorkspace {
 		self.changesViewModel = changesViewModel
 		self.changesDiffViewModel = changesDiffViewModel
 		self.commitViewModel = commitViewModel
+		self.planningViewModel = planningViewModel
 		self.conflictViewModel = conflictViewModel
 		self.historyViewModel = historyViewModel
 		self.operationViewModel = operationViewModel
@@ -59,9 +69,9 @@ final class RepositoryWorkspace {
 		self.stashesViewModel = stashesViewModel
 		self.treeViewModel = treeViewModel
 		self.diffPreferences = diffPreferences
-		self.changesDiffSearchViewModel = changesDiffSearchViewModel
-		self.historyDiffSearchViewModel = historyDiffSearchViewModel
-		self.stashesDiffSearchViewModel = stashesDiffSearchViewModel
+		self.changesDiffSearchState = changesDiffSearchState
+		self.historyDiffSearchState = historyDiffSearchState
+		self.stashesDiffSearchState = stashesDiffSearchState
 		self.commitActions = commitActions
 		self.focusedActionsViewModel = focusedActionsViewModel
 	}
@@ -73,9 +83,9 @@ final class RepositoryWorkspace {
 		historyViewModel.onAppear()
 		stashesViewModel.onAppear()
 		treeViewModel.onAppear()
-		changesDiffSearchViewModel.onAppear()
-		historyDiffSearchViewModel.onAppear()
-		stashesDiffSearchViewModel.onAppear()
+		changesDiffSearchState.model.onAppear()
+		historyDiffSearchState.model.onAppear()
+		stashesDiffSearchState.model.onAppear()
 	}
 
 	func onDisappear() {
@@ -90,8 +100,8 @@ final class RepositoryWorkspace {
 		remotesViewModel.onDisappear()
 		stashesViewModel.onDisappear()
 		treeViewModel.onDisappear()
-		changesDiffSearchViewModel.onDisappear()
-		historyDiffSearchViewModel.onDisappear()
-		stashesDiffSearchViewModel.onDisappear()
+		changesDiffSearchState.model.onDisappear()
+		historyDiffSearchState.model.onDisappear()
+		stashesDiffSearchState.model.onDisappear()
 	}
 }

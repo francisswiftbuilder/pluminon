@@ -1,4 +1,3 @@
-import DomainGitInterface
 import Foundation
 
 struct RepositoryWindowRestoration: Equatable {

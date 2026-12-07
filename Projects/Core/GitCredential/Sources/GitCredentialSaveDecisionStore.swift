@@ -4,7 +4,7 @@ public final class GitCredentialSaveDecisionStore: @unchecked Sendable {
 	private let defaults: UserDefaults
 
 	public init(
-		suiteName: String = PluminonRuntimeConfiguration.credentialNamespace + ".GitCredential"
+		suiteName: String = "com.francisswiftbuilder.pluminon.GitCredential"
 	) {
 		defaults = UserDefaults(suiteName: suiteName) ?? .standard
 	}

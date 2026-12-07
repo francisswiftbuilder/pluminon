@@ -1,4 +1,3 @@
-import DomainGitInterface
 import SwiftUI
 
 struct ChangeListSectionHeader: View {

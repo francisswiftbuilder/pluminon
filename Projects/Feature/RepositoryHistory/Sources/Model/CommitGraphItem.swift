@@ -1,4 +1,4 @@
-import DomainGitInterface
+import SharedRepositoryStateInterface
 
 struct CommitGraphItem: Identifiable, Hashable, Sendable {
 	let commit: GitCommit

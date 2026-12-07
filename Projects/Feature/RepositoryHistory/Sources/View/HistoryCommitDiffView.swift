@@ -1,9 +1,10 @@
 import CoreRepositoryDiff
+import CoreRepositoryDiffInterface
 import SwiftUI
 
 struct HistoryCommitDiffView: View {
 	let historyViewModel: HistoryViewModel
-	let searchViewModel: RepositorySearchViewModel
+	let searchViewModel: any DiffSearchState
 	@Bindable var preferences: WorkspaceDiffPreferences
 	let onOptionsChanged: () -> Void
 

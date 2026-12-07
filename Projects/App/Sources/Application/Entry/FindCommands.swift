@@ -1,5 +1,5 @@
 import AppKit
-import CoreRepositoryDiff
+import CoreRepositorySearchInterface
 import SwiftUI
 
 struct FindCommands: Commands {

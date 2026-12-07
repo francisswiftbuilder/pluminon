@@ -1,3 +1,4 @@
+import CoreGitCredentialInterface
 import Foundation
 import Testing
 

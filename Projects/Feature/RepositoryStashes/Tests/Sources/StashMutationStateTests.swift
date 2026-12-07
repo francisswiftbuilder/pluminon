@@ -1,7 +1,9 @@
-import CoreRepositoryDiff
-import DomainGitInterface
+import CoreRepositoryDiffInterface
+import DomainRepositoryStashesInterface
 import Foundation
 import Observation
+import SharedGitDiffInterface
+import SharedRepositoryStateInterface
 import Testing
 
 @testable import FeatureRepositoryStashes

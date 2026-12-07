@@ -1,7 +1,15 @@
-import DomainGit
-import DomainGitInterface
+import DomainRepositoryContentInterface
+import DomainRepositorySyncInterface
 import Foundation
+import SharedGitErrorInterface
+import SharedRepositoryStateInterface
 import Testing
+
+@testable import DomainRepositoryChanges
+@testable import DomainRepositoryOperations
+@testable import DomainRepositoryReferences
+@testable import DomainRepositorySync
+@testable import DomainRepositoryTabs
 
 @MainActor
 struct RepositoryUseCaseTests {
@@ -23,9 +31,10 @@ struct RepositoryUseCaseTests {
 		let repositoryURL = URL(fileURLWithPath: "/tmp/Pluminon", isDirectory: true)
 		let recorder = GitRepositoryRecorder()
 		let store = SavedRepositoryStoreSpy(repositories: [])
+		let repository = GitRepositoryStub(recorder: recorder)
 		let useCase = DefaultRepositoryTabsUseCase(
-			repository: GitRepositoryStub(recorder: recorder),
-			store: store
+			store: store, openRepositoryRoot: repository.requestRepositoryRoot,
+			cloneIntoDirectory: repository.requestCloneRepository
 		)
 
 		let savedRepository = try await useCase.openRepository(at: repositoryURL)
@@ -49,7 +58,7 @@ struct RepositoryUseCaseTests {
 		let stub = GitRepositoryStub(recorder: recorder, changes: [change])
 		let useCase = DefaultRepositoryChangesUseCase(
 			repository: stub,
-			content: DefaultRepositoryContentUseCase(repository: stub)
+			loadSnapshot: makeRepositoryContentUseCase(repository: stub).loadSnapshot
 		)
 
 		let snapshot = try await useCase.stage([change], at: repositoryURL)
@@ -78,9 +87,9 @@ struct RepositoryUseCaseTests {
 			branches: [branch],
 			remotes: remotes
 		)
-		let useCase = DefaultRepositoryReferencesUseCase(
+		let useCase = DefaultRepositorySyncUseCase(
 			repository: stub,
-			content: DefaultRepositoryContentUseCase(repository: stub)
+			loadSnapshot: makeRepositoryContentUseCase(repository: stub).loadSnapshot
 		)
 
 		let snapshot = try await useCase.push(
@@ -119,9 +128,9 @@ struct RepositoryUseCaseTests {
 			branches: [branch],
 			remotes: remotes
 		)
-		let useCase = DefaultRepositoryReferencesUseCase(
+		let useCase = DefaultRepositorySyncUseCase(
 			repository: stub,
-			content: DefaultRepositoryContentUseCase(repository: stub)
+			loadSnapshot: makeRepositoryContentUseCase(repository: stub).loadSnapshot
 		)
 
 		let snapshot = try await useCase.forcePush(
@@ -149,9 +158,9 @@ struct RepositoryUseCaseTests {
 			subject: "Release 1.0.0"
 		)
 		let stub = GitRepositoryStub(recorder: recorder, tags: [tag])
-		let useCase = DefaultRepositoryReferencesUseCase(
+		let useCase = DefaultRepositorySyncUseCase(
 			repository: stub,
-			content: DefaultRepositoryContentUseCase(repository: stub)
+			loadSnapshot: makeRepositoryContentUseCase(repository: stub).loadSnapshot
 		)
 
 		let snapshot = try await useCase.pushTags(
@@ -184,9 +193,9 @@ struct RepositoryUseCaseTests {
 			recorder: recorder,
 			branches: [currentBranch, mergeBranch]
 		)
-		let useCase = DefaultRepositoryReferencesUseCase(
+		let useCase = DefaultRepositoryOperationsUseCase(
 			repository: stub,
-			content: DefaultRepositoryContentUseCase(repository: stub)
+			loadSnapshot: makeRepositoryContentUseCase(repository: stub).loadSnapshot
 		)
 
 		let snapshot = try await useCase.mergeBranch(
@@ -216,7 +225,7 @@ struct RepositoryUseCaseTests {
 		let stub = GitRepositoryStub(recorder: recorder, commits: [commit])
 		let useCase = DefaultRepositoryReferencesUseCase(
 			repository: stub,
-			content: DefaultRepositoryContentUseCase(repository: stub)
+			loadSnapshot: makeRepositoryContentUseCase(repository: stub).loadSnapshot
 		)
 
 		let snapshot = try await useCase.createTag(
@@ -251,7 +260,7 @@ struct RepositoryUseCaseTests {
 		let stub = GitRepositoryStub(recorder: recorder, branches: [branch])
 		let useCase = DefaultRepositoryReferencesUseCase(
 			repository: stub,
-			content: DefaultRepositoryContentUseCase(repository: stub)
+			loadSnapshot: makeRepositoryContentUseCase(repository: stub).loadSnapshot
 		)
 
 		let snapshot = try await useCase.deleteTag(
@@ -276,7 +285,7 @@ struct RepositoryUseCaseTests {
 			hash: "abcdef", remoteReference: "refs/heads/feature")
 		let useCase = DefaultRepositoryReferencesUseCase(
 			repository: GitRepositoryStub(recorder: recorder),
-			content: FailingSnapshot(recorder: recorder))
+			loadSnapshot: FailingSnapshot(recorder: recorder).loadSnapshot)
 
 		let result = try await useCase.deleteBranches(
 			localBranches: locals, remoteBranch: remote, at: repositoryURL)

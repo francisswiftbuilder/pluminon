@@ -1,3 +1,5 @@
+import FeatureGitAccount
+import FeatureSettings
 import SwiftUI
 
 struct PluminonSettingsView: View {
@@ -11,7 +13,16 @@ struct PluminonSettingsView: View {
 	var body: some View {
 		TabView(selection: $selectedTab) {
 			Tab("General", systemImage: "gearshape", value: PluminonSettingsTab.general) {
-				GeneralSettingsView(accountViewModel: accountViewModel)
+				GeneralSettingsView {
+					GitIdentitySection(viewModel: accountViewModel, showsSaveActions: true)
+					if let message = accountViewModel.identityErrorMessage {
+						Section {
+							Label(message, systemImage: "exclamationmark.triangle")
+								.foregroundStyle(.secondary)
+								.textSelection(.enabled)
+						}
+					}
+				}
 			}
 			Tab("Accounts", systemImage: "person.crop.circle", value: PluminonSettingsTab.accounts) {
 				GitAccountSetupView(viewModel: accountViewModel, isOnboarding: false)
@@ -23,5 +34,5 @@ struct PluminonSettingsView: View {
 }
 
 #Preview {
-	PluminonSettingsView(accountViewModel: GitAccountViewModel())
+	PluminonSettingsView(accountViewModel: AppDIContainer.makeGitAccountViewModel())
 }

@@ -1,5 +1,6 @@
-import DomainGitInterface
+import FeatureRepositorySidebarInterface
 import Observation
+import SharedRepositoryStateInterface
 
 @MainActor
 @Observable

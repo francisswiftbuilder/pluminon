@@ -1,3 +1,4 @@
+// AUTO-GENERATED. DO NOT EDIT.
 import ConfigurationPlugin
 import ProjectDescription
 import ProjectDescriptionHelpers
@@ -6,25 +7,19 @@ let project = Project(
 	name: "FeatureRepositoryHistory",
 	options: .options(
 		automaticSchemesOptions: .disabled,
-		textSettings: .textSettings(
-			usesTabs: true,
-			indentWidth: 2,
-			tabWidth: 2
-		)
+		textSettings: .textSettings(usesTabs: true, indentWidth: 2, tabWidth: 2)
 	),
-	settings: .settings(
-		base: baseSettings,
-		configurations: ConfigurationType.configurations()
-	),
+	settings: .settings(base: baseSettings, configurations: ConfigurationType.configurations()),
 	targets: [
 		.featureRepositoryHistory,
+		.featureRepositoryHistoryInterface,
 		.featureRepositoryHistoryTests,
 	],
 	schemes: [
 		.scheme(
 			name: "FeatureRepositoryHistory",
 			shared: true,
-			buildAction: .buildAction(targets: [.featureRepositoryHistory]),
+			buildAction: .buildAction(targets: [.featureRepositoryHistory, .featureRepositoryHistoryInterface]),
 			testAction: .targets(
 				[.testableTarget(target: .featureRepositoryHistoryTests)],
 				configuration: .debug,

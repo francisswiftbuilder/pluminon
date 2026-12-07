@@ -1,46 +1,20 @@
-import DomainGitInterface
+import DomainRepositoryChangesInterface
+import DomainRepositoryContentInterface
+import DomainRepositoryDiffInterface
+import FeatureRepositoryChangesInterface
 import Foundation
 import Observation
+import SharedGitDiffInterface
+import SharedRepositoryStateInterface
 
 @MainActor
 @Observable
 public final class ChangesViewModel {
-	public struct Actions {
-		public let didProduceSnapshot: @MainActor (RepositorySnapshot) -> Void
-		public let didReceiveError: @MainActor (String) -> Void
-		public let didSelectConflict: @MainActor (GitConflict?) -> Void
-		public let didSelectDiff: @MainActor (ChangesDiffSelection?, Bool) -> Void
+	public typealias Actions = ChangesActions
 
-		public init(
-			didProduceSnapshot: @escaping @MainActor (RepositorySnapshot) -> Void,
-			didReceiveError: @escaping @MainActor (String) -> Void,
-			didSelectConflict: @escaping @MainActor (GitConflict?) -> Void,
-			didSelectDiff: @escaping @MainActor (ChangesDiffSelection?, Bool) -> Void
-		) {
-			self.didProduceSnapshot = didProduceSnapshot
-			self.didReceiveError = didReceiveError
-			self.didSelectConflict = didSelectConflict
-			self.didSelectDiff = didSelectDiff
-		}
-	}
+	public typealias Dependencies = ChangesDependencies
 
-	public struct Dependencies {
-		public let contentUseCase: any RepositoryContentUseCase
-		public let changesUseCase: any RepositoryChangesUseCase
-		public let repositoryURL: @MainActor () -> URL?
-
-		public init(
-			contentUseCase: any RepositoryContentUseCase,
-			changesUseCase: any RepositoryChangesUseCase,
-			repositoryURL: @escaping @MainActor () -> URL?
-		) {
-			self.contentUseCase = contentUseCase
-			self.changesUseCase = changesUseCase
-			self.repositoryURL = repositoryURL
-		}
-	}
-
-	var selectedChangeIDs: Set<WorkspaceChangeSelection> = []
+	public var selectedChangeIDs: Set<WorkspaceChangeSelection> = []
 	var filterText = ""
 	private(set) var isAmendingCommit = false
 	private var snapshotState = ChangesSnapshotState.empty
@@ -154,7 +128,7 @@ public final class ChangesViewModel {
 		return changes.filter(\.hasWorkingTreeChange)
 	}
 
-	var selectedChange: WorkingTreeChange? {
+	public var selectedChange: WorkingTreeChange? {
 		guard selectedChangeIDs.count == 1, let selection = selectedChangeIDs.first else {
 			return nil
 		}
@@ -166,7 +140,7 @@ public final class ChangesViewModel {
 		}
 	}
 
-	var selectedDiffSource: GitDiffSource? {
+	public var selectedDiffSource: GitDiffSource? {
 		guard selectedChangeIDs.count == 1, let selection = selectedChangeIDs.first else {
 			return nil
 		}
@@ -180,7 +154,7 @@ public final class ChangesViewModel {
 		}
 	}
 
-	var selectedDiffSourceID: String? {
+	public var selectedDiffSourceID: String? {
 		guard selectedChangeIDs.count == 1, let selection = selectedChangeIDs.first else {
 			return nil
 		}
@@ -192,7 +166,7 @@ public final class ChangesViewModel {
 		}
 	}
 
-	var selectedFileState: GitFileState? {
+	public var selectedFileState: GitFileState? {
 		guard let selectedChange else { return selectedAmendChange?.state }
 		switch selectedDiffSource {
 		case .staged:
@@ -208,7 +182,7 @@ public final class ChangesViewModel {
 		amendChanges.filter { selectedChangeIDs.contains(.amend($0.id)) }
 	}
 
-	var selectedAmendChange: GitAmendChange? {
+	public var selectedAmendChange: GitAmendChange? {
 		guard selectedChangeIDs.count == 1 else { return nil }
 		return selectedAmendChanges.first
 	}
@@ -217,7 +191,7 @@ public final class ChangesViewModel {
 		conflicts.filter { matchesFilter(path: $0.path) }
 	}
 
-	var selectedConflict: GitConflict? {
+	public var selectedConflict: GitConflict? {
 		guard selectedChangeIDs.count == 1, case .conflict(let path) = selectedChangeIDs.first else {
 			return nil
 		}

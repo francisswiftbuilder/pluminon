@@ -39,9 +39,7 @@ let project = Project(
 			]),
 			sources: PluminonProduct.askPassSources,
 			entitlements: Permissions.appEntitlements,
-			dependencies: [
-				.core(implements: .gitCredential)
-			],
+			dependencies: .askPassDependencies,
 			settings: askPassSettings
 		),
 		.target(

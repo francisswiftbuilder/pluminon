@@ -1,8 +1,9 @@
-import CoreRepositoryUI
-import DomainGitInterface
+import CoreRepositoryDiffInterface
+import SharedGitDiffInterface
 import SwiftUI
 
 public struct ImageDiffView: View {
+	@Environment(\.diffPresentationViews) private var presentationViews
 	@State private var viewModel: ImageDiffViewModel
 	@State private var zoom = 1.0
 	let diff: GitImageDiff
@@ -26,7 +27,7 @@ public struct ImageDiffView: View {
 		Group {
 			switch viewModel.state {
 			case .idle, .loading:
-				LoadingStateView(title: "Loading Images")
+				presentationViews.loading(title: "Loading Images")
 			case .loaded(let presentation):
 				ScrollView(.horizontal) {
 					HStack(spacing: 10) {

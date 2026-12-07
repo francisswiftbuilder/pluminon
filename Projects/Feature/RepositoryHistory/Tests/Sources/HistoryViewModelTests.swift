@@ -1,6 +1,7 @@
-import CoreRepositoryDiff
-import DomainGitInterface
+import CoreRepositoryDiffInterface
 import Foundation
+import SharedGitErrorInterface
+import SharedRepositoryStateInterface
 import Testing
 
 @testable import FeatureRepositoryHistory

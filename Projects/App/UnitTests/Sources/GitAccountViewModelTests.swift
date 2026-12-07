@@ -1,9 +1,13 @@
+import CoreGitCredentialInterface
+import DomainGitHubInterface
 import Foundation
 import Security
 import Synchronization
 import Testing
 
 @testable import CoreGitCredential
+@testable import DataGitHub
+@testable import FeatureGitAccount
 @testable import Pluminon
 
 @MainActor
@@ -242,7 +246,8 @@ struct GitAccountViewModelTests {
 		#expect(viewModel.identity == identity)
 		#expect(GitHubAccountSelection(defaults: context.defaults).account == original.account)
 		let reloaded = GitAccountViewModel(
-			store: context.store, defaults: context.defaults, configurationURL: context.configurationURL)
+			store: context.store, client: GitHubAuthenticationClient(), defaults: context.defaults,
+			configurationURL: context.configurationURL)
 		reloaded.load()
 		#expect(reloaded.account == original)
 		#expect(Set(reloaded.accounts) == [original, added])

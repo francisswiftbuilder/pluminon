@@ -1,4 +1,4 @@
-import DomainGitInterface
+import SharedRepositoryStateInterface
 
 struct RepositoryTreeItem: Identifiable, Hashable, Sendable {
 	let node: RepositoryTreeNode

@@ -7,7 +7,21 @@ TUIST_GENERATE_ARGS ?=
 
 generate:
 	tuist install
+	$(MAKE) sync
 	tuist generate $(TUIST_GENERATE_ARGS)
+
+module:
+	swift -swift-version 6 Tuist/Scripts/GenerateModule.swift
+	$(MAKE) sync
+
+sync:
+	swift -swift-version 6 Tuist/Scripts/SyncModules.swift
+
+module-build-schemes:
+	@swift -swift-version 6 Tuist/Scripts/SyncModules.swift --list-build-schemes
+
+module-test-schemes:
+	@swift -swift-version 6 Tuist/Scripts/SyncModules.swift --list-test-schemes
 
 bundled-git:
 	./script/build_bundled_git.sh
@@ -35,4 +49,4 @@ architecture-lint:
 lint: structure-lint architecture-lint
 	xcrun swift-format lint --strict --parallel --configuration .swift-format $(SWIFT_SOURCES)
 
-.PHONY: generate bundled-git clean format structure-lint architecture-lint lint
+.PHONY: generate module sync module-build-schemes module-test-schemes bundled-git clean format structure-lint architecture-lint lint

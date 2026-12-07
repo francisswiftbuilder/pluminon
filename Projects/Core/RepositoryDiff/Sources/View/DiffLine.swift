@@ -1,4 +1,4 @@
-import DomainGitInterface
+import SharedGitDiffInterface
 import SwiftUI
 
 public struct DiffLine: Identifiable, Equatable, Sendable {

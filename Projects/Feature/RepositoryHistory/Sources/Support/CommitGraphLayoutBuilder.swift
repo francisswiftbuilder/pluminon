@@ -1,5 +1,5 @@
-import DomainGitInterface
 import Foundation
+import SharedRepositoryStateInterface
 
 enum CommitGraphLayoutBuilder {
 	static func build(commits: [GitCommit]) -> [CommitGraphItem] {

@@ -1,10 +1,16 @@
-import CoreRepositoryDiff
+import CoreRepositoryDiffInterface
 import CoreRepositoryUI
-import DomainGitInterface
 import FeatureRepositoryChanges
+import FeatureRepositoryChangesDiff
+import FeatureRepositoryCommit
+import FeatureRepositoryCommitPlanning
+import FeatureRepositoryConflicts
 import FeatureRepositoryHistory
 import FeatureRepositoryOperations
+import FeatureRepositoryReferences
+import FeatureRepositoryRemotes
 import FeatureRepositoryStashes
+import FeatureRepositorySync
 import FeatureRepositoryTree
 import SwiftUI
 
@@ -17,14 +23,15 @@ struct WorkspaceDetail: View {
 	let changesViewModel: ChangesViewModel
 	let changesDiffViewModel: ChangesDiffViewModel
 	let commitViewModel: CommitViewModel
+	let planningViewModel: CommitPlanViewModel?
 	let conflictViewModel: ConflictViewModel
 	let historyViewModel: HistoryViewModel
 	let stashesViewModel: StashesViewModel
 	let treeViewModel: RepositoryTreeViewModel
 	let diffPreferences: WorkspaceDiffPreferences
-	let changesDiffSearchViewModel: RepositorySearchViewModel
-	let historyDiffSearchViewModel: RepositorySearchViewModel
-	let stashesDiffSearchViewModel: RepositorySearchViewModel
+	let changesDiffSearchState: any DiffSearchState
+	let historyDiffSearchState: any DiffSearchState
+	let stashesDiffSearchState: any DiffSearchState
 	let commitActions: RepositoryCommitActions
 
 	init(
@@ -32,6 +39,7 @@ struct WorkspaceDetail: View {
 		changesViewModel: ChangesViewModel,
 		changesDiffViewModel: ChangesDiffViewModel,
 		commitViewModel: CommitViewModel,
+		planningViewModel: CommitPlanViewModel?,
 		conflictViewModel: ConflictViewModel,
 		historyViewModel: HistoryViewModel,
 		operationViewModel: RepositoryOperationViewModel,
@@ -41,15 +49,16 @@ struct WorkspaceDetail: View {
 		stashesViewModel: StashesViewModel,
 		treeViewModel: RepositoryTreeViewModel,
 		diffPreferences: WorkspaceDiffPreferences,
-		changesDiffSearchViewModel: RepositorySearchViewModel,
-		historyDiffSearchViewModel: RepositorySearchViewModel,
-		stashesDiffSearchViewModel: RepositorySearchViewModel,
+		changesDiffSearchState: any DiffSearchState,
+		historyDiffSearchState: any DiffSearchState,
+		stashesDiffSearchState: any DiffSearchState,
 		commitActions: RepositoryCommitActions
 	) {
 		self.viewModel = viewModel
 		self.changesViewModel = changesViewModel
 		self.changesDiffViewModel = changesDiffViewModel
 		self.commitViewModel = commitViewModel
+		self.planningViewModel = planningViewModel
 		self.conflictViewModel = conflictViewModel
 		self.historyViewModel = historyViewModel
 		self.operationViewModel = operationViewModel
@@ -59,9 +68,9 @@ struct WorkspaceDetail: View {
 		self.stashesViewModel = stashesViewModel
 		self.treeViewModel = treeViewModel
 		self.diffPreferences = diffPreferences
-		self.changesDiffSearchViewModel = changesDiffSearchViewModel
-		self.historyDiffSearchViewModel = historyDiffSearchViewModel
-		self.stashesDiffSearchViewModel = stashesDiffSearchViewModel
+		self.changesDiffSearchState = changesDiffSearchState
+		self.historyDiffSearchState = historyDiffSearchState
+		self.stashesDiffSearchState = stashesDiffSearchState
 		self.commitActions = commitActions
 	}
 
@@ -88,10 +97,11 @@ struct WorkspaceDetail: View {
 				switch selectedSection {
 				case .changes:
 					ChangesView(
-						diffSearchViewModel: changesDiffSearchViewModel,
+						diffSearchState: changesDiffSearchState,
 						viewModel: changesViewModel,
 						diffViewModel: changesDiffViewModel,
 						commitViewModel: commitViewModel,
+						planningViewModel: planningViewModel,
 						conflictViewModel: conflictViewModel,
 						diffPreferences: diffPreferences,
 						repositoryName: viewModel.repositoryName,
@@ -101,7 +111,7 @@ struct WorkspaceDetail: View {
 					)
 				case .history, .branches:
 					RepositoryHistoryDetailView(
-						diffSearchViewModel: historyDiffSearchViewModel,
+						diffSearchState: historyDiffSearchState,
 						historyViewModel: historyViewModel,
 						operationViewModel: operationViewModel,
 						referencesViewModel: referencesViewModel,
@@ -115,12 +125,13 @@ struct WorkspaceDetail: View {
 				case .remotes:
 					RemotesView(
 						viewModel: remotesViewModel,
-						syncViewModel: syncViewModel,
 						isRepositoryMutating: operationViewModel.isLoading || referencesViewModel.isLoading
-					)
+					) { preferredRemoteName in
+						RemoteActionBar(syncViewModel: syncViewModel, preferredRemoteName: preferredRemoteName)
+					}
 				case .stashes:
 					StashesView(
-						diffSearchViewModel: stashesDiffSearchViewModel,
+						diffSearchViewModel: stashesDiffSearchState,
 						stashesViewModel: stashesViewModel,
 						diffPreferences: diffPreferences,
 						onDiffOptionsChanged: viewModel.didChangeDiffOptions

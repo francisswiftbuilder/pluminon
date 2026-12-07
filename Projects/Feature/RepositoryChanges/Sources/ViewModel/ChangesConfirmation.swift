@@ -1,5 +1,6 @@
-import DomainGitInterface
+import DomainRepositoryChangesInterface
 import Foundation
+import SharedRepositoryStateInterface
 
 public enum ChangesConfirmation {
 	case discard(GitDiscardContext, repositoryURL: URL)

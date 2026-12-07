@@ -15,20 +15,9 @@ if [[ "$CONFIGURATION" == "Release" ]]; then
 	DESTINATION='generic/platform=macOS'
 fi
 
-SCHEMES=(
-	DomainGit
-	CoreGitCredential
-	CoreRepositoryUI
-	CoreRepositoryDiff
-	DataGit
-	FeatureRepositoryChanges
-	FeatureRepositoryHistory
-	FeatureRepositoryOperations
-	FeatureRepositoryStashes
-	FeatureRepositoryTree
-)
+SCHEMES="$(make -s -C "$ROOT_DIR" module-build-schemes)"
 
-for SCHEME in "${SCHEMES[@]}"; do
+while IFS= read -r SCHEME; do
 	xcodebuild build \
 		-workspace "$ROOT_DIR/Pluminon.xcworkspace" \
 		-scheme "$SCHEME" \
@@ -37,4 +26,4 @@ for SCHEME in "${SCHEMES[@]}"; do
 		CODE_SIGNING_ALLOWED=NO \
 		COMPILER_INDEX_STORE_ENABLE=NO \
 		ENABLE_USER_SCRIPT_SANDBOXING=NO
-done
+done <<< "$SCHEMES"

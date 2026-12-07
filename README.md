@@ -124,7 +124,7 @@ This separates Git configuration and authentication; it does not enable macOS Ap
 - macOS 26.0 or later
 - Xcode 27 or later
 - Swift 6
-- Tuist 4.166.0
+- Tuist on PATH (install with `brew install --cask tuist`)
 
 ## Development
 
@@ -149,82 +149,33 @@ Development and production builds store saved repositories, preferences, Git ide
 
 ### Commands
 
-```bash
-make generate
-make clean
-make format
-make lint
-```
-
 | Command | Description |
 | --- | --- |
-| `make generate` | Install dependencies and generate `Pluminon.xcworkspace` |
+| `make generate` | Install Tuist dependencies, sync module manifests, and generate `Pluminon.xcworkspace` |
+| `make module` | Scaffold a module and its Interface with the Tuist templates |
+| `make sync` | Refresh module helpers and shared schemes from the source directories |
 | `make clean` | Remove generated projects, workspaces, and Tuist caches |
-| `make format` | Format Swift sources using `swift-format` |
+| `make format` | Format Swift sources using swift-format |
 | `make lint` | Run formatting, structural, and architectural checks |
 
 ## Architecture
 
-Pluminon follows a modular architecture with dependencies separated across application, feature, domain, data, and shared infrastructure layers.
+| Layer | Responsibility | May depend on |
+| --- | --- | --- |
+| App | Dependency injection, workspace composition, macOS windows and commands, and the AskPass executable | Feature, Domain, Data, Core, Shared |
+| Feature | Repository views and their presentation state | Domain, Core, Shared |
+| Domain | Use cases and repository contracts for each workflow | Shared |
+| Data | Git, Foundation Models, GitHub, and SwiftData implementations | Domain, Core, Shared |
+| Core | Credential handling, Git command contracts and tools, file monitoring, reusable UI, diff rendering, and search | Domain, Shared |
+| Shared | Repository snapshots and other values used across workflows | No project layers |
 
-```text
-Projects
-├── App
-├── Feature
-│   ├── RepositoryChanges
-│   ├── RepositoryHistory
-│   ├── RepositoryOperations
-│   ├── RepositoryStashes
-│   └── RepositoryTree
-├── Domain
-│   └── Git
-├── Data
-│   └── Git
-└── Core
-    ├── GitCredential
-    ├── RepositoryDiff
-    └── RepositoryUI
-```
+The architecture check rejects an import or Tuist dependency on a different module in the same layer. Interface targets expose contracts and inputs. An implementation and its tests can use the Interface in the same module. Shared packages contain value types in Interface targets.
 
-### App
+`AppDIContainer` supplies the same Git runner to the repository adapters. Operations that change a repository share the lock keyed by its common Git directory, including when the adapters operate on linked worktrees. App injects the history and tree readers into the snapshot use case and passes snapshot refresh actions to the mutation use cases.
 
-`Projects/App`
+`RepositoryWorkspaceAssembly` owns the feature view models for each repository workspace. It passes selection changes, mutation results, and other cross-feature events through the workspace's existing action closures.
 
-Application entry point, dependency composition, repository lifecycle, and macOS window management.
-
-### Feature
-
-`Projects/Feature`
-
-User-facing repository workflows are separated into independent feature modules.
-
-- `RepositoryChanges`
-- `RepositoryHistory`
-- `RepositoryOperations`
-- `RepositoryStashes`
-- `RepositoryTree`
-
-### Domain
-
-`Projects/Domain/Git`
-
-Git domain models, value objects, repository interfaces, and application use cases.
-
-### Data
-
-`Projects/Data/Git`
-
-Git process execution, command output parsing, persistence, and implementations of domain interfaces.
-
-### Core
-
-`Projects/Core`
-
-Shared infrastructure and reusable UI components.
-
-- `CoreGitCredential`
-- `CoreRepositoryDiff`
-- `CoreRepositoryUI`
+When adding a dependency, edit `Tuist/ProjectDescriptionHelpers/Dependencies.swift` using the existing layer helpers. `make sync` discovers Interface, Sources, Testing, and Tests from each module directory. The App has its own manifest for its schemes, signing, tests, and AskPass executable.
 
 ## Persistence
 
@@ -240,18 +191,17 @@ Partial staging, unstaging, discard, and conflict resolution validate the review
 
 ## Testing
 
-Individual modules expose their own test schemes. Run the complete test suite using the same schemes as CI:
+Modules with unit tests expose their own schemes. `AppTests` hosts cross-module workflows, including Git integration and workspace presentation tests. Run the same test schemes as CI after generating the workspace and building bundled Git:
 
 ```bash
-for SCHEME in AppTests CoreGitCredential CoreRepositoryDiff DataGit \
-  FeatureRepositoryChanges FeatureRepositoryHistory FeatureRepositoryOperations \
-  FeatureRepositoryStashes FeatureRepositoryTree; do
+schemes="$(make -s module-test-schemes)"
+while IFS= read -r scheme; do
   xcodebuild test \
     -workspace Pluminon.xcworkspace \
-    -scheme "$SCHEME" \
+    -scheme "$scheme" \
     -destination 'platform=macOS' \
-    CODE_SIGNING_ALLOWED=NO || break
-done
+    CODE_SIGNING_ALLOWED=NO || exit 1
+done <<< "$schemes"
 ```
 
 ## Roadmap

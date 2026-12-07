@@ -1,4 +1,4 @@
-import DomainGitInterface
+import SharedRepositoryStateInterface
 
 enum RepositoryOperationConfirmation {
 	case operation(RepositoryOperationAction, RepositoryOperationKind)

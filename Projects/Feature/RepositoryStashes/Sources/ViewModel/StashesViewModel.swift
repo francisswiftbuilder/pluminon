@@ -1,39 +1,18 @@
 import CoreRepositoryDiff
-import DomainGitInterface
+import CoreRepositoryDiffInterface
+import DomainRepositoryStashesInterface
+import FeatureRepositoryStashesInterface
 import Foundation
 import Observation
+import SharedGitDiffInterface
+import SharedRepositoryStateInterface
 
 @MainActor
 @Observable
 public final class StashesViewModel {
-	public struct Actions {
-		public let didProduceSnapshot: @MainActor (RepositorySnapshot) -> Void
-		public let didReceiveError: @MainActor (String) -> Void
+	public typealias Actions = StashesActions
 
-		public init(
-			didProduceSnapshot: @escaping @MainActor (RepositorySnapshot) -> Void,
-			didReceiveError: @escaping @MainActor (String) -> Void
-		) {
-			self.didProduceSnapshot = didProduceSnapshot
-			self.didReceiveError = didReceiveError
-		}
-	}
-
-	public struct Dependencies {
-		public let useCase: any RepositoryStashesUseCase
-		public let preferences: WorkspaceDiffPreferences
-		public let repositoryURL: @MainActor () -> URL?
-
-		public init(
-			useCase: any RepositoryStashesUseCase,
-			preferences: WorkspaceDiffPreferences,
-			repositoryURL: @escaping @MainActor () -> URL?
-		) {
-			self.useCase = useCase
-			self.preferences = preferences
-			self.repositoryURL = repositoryURL
-		}
-	}
+	public typealias Dependencies = StashesDependencies
 
 	public private(set) var selectedStashID: String?
 	public private(set) var selectedFileID: CommitDiffFile.ID?

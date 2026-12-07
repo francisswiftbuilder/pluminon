@@ -1,16 +1,16 @@
 import CoreRepositoryDiff
+import CoreRepositoryDiffInterface
 import CoreRepositoryUI
-import DomainGitInterface
 import SwiftUI
 
 public struct StashesView: View {
-	private let diffSearchViewModel: RepositorySearchViewModel
+	private let diffSearchViewModel: any DiffSearchState
 	private let stashesViewModel: StashesViewModel
 	@Bindable private var diffPreferences: WorkspaceDiffPreferences
 	let onDiffOptionsChanged: () -> Void
 
 	public init(
-		diffSearchViewModel: RepositorySearchViewModel,
+		diffSearchViewModel: any DiffSearchState,
 		stashesViewModel: StashesViewModel,
 		diffPreferences: WorkspaceDiffPreferences,
 		onDiffOptionsChanged: @escaping () -> Void

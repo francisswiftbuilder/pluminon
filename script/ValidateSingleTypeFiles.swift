@@ -9,13 +9,17 @@ let declarationRegex = try NSRegularExpression(pattern: declarationPattern)
 let keys: [URLResourceKey] = [.isRegularFileKey]
 let enumerator = fileManager.enumerator(
 	at: rootURL,
-	includingPropertiesForKeys: keys,
-	options: [.skipsHiddenFiles]
+	includingPropertiesForKeys: keys
 )
 var violations: [String] = []
 
 while let fileURL = enumerator?.nextObject() as? URL {
-	guard fileURL.pathComponents.contains("Derived") == false else { continue }
+	if fileURL.lastPathComponent.hasPrefix(".") || fileURL.pathExtension == "xcodeproj"
+		|| fileURL.lastPathComponent == "Derived"
+	{
+		enumerator?.skipDescendants()
+		continue
+	}
 	guard fileURL.pathExtension == "swift" else { continue }
 	guard let values = try? fileURL.resourceValues(forKeys: Set(keys)), values.isRegularFile == true
 	else {

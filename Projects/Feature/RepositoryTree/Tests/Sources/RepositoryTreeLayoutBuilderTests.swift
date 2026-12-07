@@ -1,5 +1,5 @@
-import DomainGitInterface
 import Foundation
+import SharedRepositoryStateInterface
 import Testing
 
 @testable import FeatureRepositoryTree

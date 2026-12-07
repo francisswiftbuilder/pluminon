@@ -1,21 +1,24 @@
-import CoreGitCredential
-import DataGit
-import DomainGit
-import DomainGitInterface
+import DataGitProcessInterface
 import Foundation
+import SharedRepositoryStateInterface
 import Testing
+
+@testable import CoreGitCredential
+@testable import DomainRepositoryChanges
+@testable import DomainRepositoryCommit
+@testable import DomainRepositoryStashes
 
 struct RepositoryStashesUseCaseTests {
 	private final class Context: Sendable {
 		let url: URL
-		let repository: LocalGitRepository
+		let repository: GitRepositoryFixture
 		let useCase: DefaultRepositoryStashesUseCase
 
-		init(url: URL, repository: LocalGitRepository) {
+		init(url: URL, repository: GitRepositoryFixture) {
 			self.url = url
 			self.repository = repository
 			useCase = DefaultRepositoryStashesUseCase(
-				repository: repository, content: DefaultRepositoryContentUseCase(repository: repository))
+				repository: repository.stashes, loadSnapshot: repository.contentUseCase.loadSnapshot)
 		}
 
 		deinit { try? FileManager.default.removeItem(at: url) }
@@ -102,7 +105,7 @@ struct RepositoryStashesUseCaseTests {
 		try Data("1111111111111111111111111111111111111111\n".utf8).write(to: tag)
 		let tracked = context.url.appending(path: "tracked.txt")
 		try Data("updated\n".utf8).write(to: tracked)
-		let content = DefaultRepositoryContentUseCase(repository: context.repository)
+		let content = context.repository.contentUseCase
 		let before = try await content.loadSnapshot(at: context.url)
 		#expect(before.historyWarning != nil)
 		#expect(before.tagsWarning != nil)
@@ -110,9 +113,12 @@ struct RepositoryStashesUseCaseTests {
 		#expect(before.commits.count == 1)
 		#expect(!before.branches.isEmpty)
 
-		let changes = DefaultRepositoryChangesUseCase(repository: context.repository, content: content)
+		let changes = DefaultRepositoryChangesUseCase(
+			repository: context.repository.changes, loadSnapshot: content.loadSnapshot)
 		_ = try await changes.stage(before.changes, at: context.url)
-		let after = try await changes.commit(
+		let commit = DefaultRepositoryCommitUseCase(
+			repository: context.repository.commit, loadSnapshot: content.loadSnapshot)
+		let after = try await commit.commit(
 			subject: "Update", body: "", amending: nil, at: context.url)
 		#expect(after.changes.isEmpty)
 		#expect(after.commits.first?.subject == "Update")
@@ -126,7 +132,7 @@ struct RepositoryStashesUseCaseTests {
 		let configuration = url.appending(path: ".git/app.config")
 		let context = Context(
 			url: url,
-			repository: LocalGitRepository(
+			repository: GitRepositoryFixture(
 				configuration: GitProcessConfiguration(globalConfigurationURL: configuration)))
 		try runGit(["init", "--quiet"], at: url)
 		try GitIdentityConfiguration(name: "Review", email: "review@example.com").save(

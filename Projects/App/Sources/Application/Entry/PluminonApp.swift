@@ -1,5 +1,5 @@
 import AppKit
-import CoreGitCredential
+import CoreRuntimeConfiguration
 import SwiftUI
 
 @main

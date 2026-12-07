@@ -1,9 +1,13 @@
 import SwiftUI
 
-struct ChangesActionBar: View {
+public struct ChangesActionBar: View {
 	let viewModel: ChangesViewModel
 
-	var body: some View {
+	public init(viewModel: ChangesViewModel) {
+		self.viewModel = viewModel
+	}
+
+	public var body: some View {
 		HStack(spacing: 12) {
 			Text(title)
 				.font(.subheadline.weight(.semibold))

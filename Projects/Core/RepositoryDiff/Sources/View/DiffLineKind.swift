@@ -1,4 +1,3 @@
-import DomainGitInterface
 import SwiftUI
 
 public enum DiffLineKind: Equatable, Sendable {

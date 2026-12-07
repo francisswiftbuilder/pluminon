@@ -1,5 +1,7 @@
-import DomainGitInterface
+import DomainRepositoryContentInterface
 import Foundation
+import SharedGitErrorInterface
+import SharedRepositoryStateInterface
 import Synchronization
 import Testing
 
