@@ -50,9 +50,7 @@ struct WorkspaceView: View {
 			workspace.onDisappear()
 		}
 		.modifier(
-			RepositoryFocusedActionsModifier(
-				viewModel: workspace.focusedActionsViewModel
-			)
+			RepositoryFocusedActionsModifier(workspace: workspace)
 		)
 	}
 }

@@ -437,6 +437,70 @@ struct GitOutputParserTests {
 	}
 
 	@Test
+	func aStagedRenameUsesTheNewIndexPathForTheUnstagedImage() async throws {
+		let url = try makeRepository()
+		defer {
+			do { try FileManager.default.removeItem(at: url) } catch { Issue.record(error) }
+		}
+		let repository = GitRepositoryFixture()
+		let before = try await repository.contentUseCase.loadSnapshot(at: url)
+		try requestRunGit(["mv", "tracked.txt", "renamed.png"], at: url)
+		let newContent = Data([0x89, 0x50, 0x4E, 0x47])
+		try newContent.write(to: url.appending(path: "renamed.png"))
+		try Data().write(to: url.appending(path: "untracked.txt"))
+		let after = try await repository.contentUseCase.refreshWorkingTree(in: before, at: url)
+		let change = try #require(after.changes.first { $0.path == "renamed.png" })
+		let diff = try await repository.diff.requestImageDiff(for: change, source: .unstaged, at: url)
+		#expect(diff.before == Data("original".utf8))
+		#expect(diff.after == newContent)
+		#expect(Set(after.fileTree.map(\.path)) == ["renamed.png", "untracked.txt"])
+	}
+
+	@Test
+	func anInvalidBatchAndANonUTF8PatchCannotPartiallyChangeTheIndex() async throws {
+		let url = try makeRepository()
+		defer {
+			do { try FileManager.default.removeItem(at: url) } catch { Issue.record(error) }
+		}
+		let repository = GitRepositoryFixture()
+		let bytes = Data([0xFF, 0x0A])
+		try bytes.write(to: url.appending(path: "tracked.txt"))
+		await #expect(throws: GitRepositoryError.self) {
+			try await repository.changes.requestStage(paths: ["tracked.txt", "missing.txt"], at: url)
+		}
+		let change = try #require(try await repository.content.requestWorkingTreeChanges(at: url).first)
+		await #expect(throws: GitRepositoryError.self) {
+			_ = try await repository.diff.requestDiff(
+				for: change, source: .unstaged, options: .init(), at: url)
+		}
+		#expect(try requestGitOutput(["show", ":tracked.txt"], at: url) == "original")
+		try await repository.changes.requestStage(path: "tracked.txt", at: url)
+		let indexed = try await repository.diff.requestImageDiff(for: change, source: .staged, at: url)
+		#expect(indexed.after == bytes)
+	}
+
+	@Test
+	func reviewedCommitIncludesOnlyTheReviewedIndexAndRefreshesHistory() async throws {
+		let url = try makeRepository()
+		defer {
+			do { try FileManager.default.removeItem(at: url) } catch { Issue.record(error) }
+		}
+		let repository = makeBundledGitRepository()
+		let file = url.appending(path: "tracked.txt")
+		try Data("staged".utf8).write(to: file)
+		try await repository.changes.requestStage(path: "tracked.txt", at: url)
+		let snapshot = try await repository.contentUseCase.loadSnapshot(at: url)
+		let review = try #require(snapshot.commitReview)
+		try Data("local".utf8).write(to: file)
+		try await repository.commit.requestCommit(
+			subject: "Reviewed", body: "", review: review, at: url)
+		let refreshed = try await repository.contentUseCase.loadSnapshot(at: url)
+		#expect(refreshed.commits.count == snapshot.commits.count + 1)
+		#expect(try requestGitOutput(["show", "HEAD:tracked.txt"], at: url) == "staged")
+		#expect(try Data(contentsOf: file) == Data("local".utf8))
+	}
+
+	@Test
 	func testRequestImageDiffSeparatesHeadIndexAndWorkingTreeData() async throws {
 		let repositoryURL = try makeRepository()
 		defer {
@@ -1102,7 +1166,9 @@ struct GitOutputParserTests {
 			try await repository.sync.requestResolvePull(divergence, using: .rebase, at: repositoryURL)
 			Issue.record("Expected dirty working tree rejection")
 		} catch let error as GitRepositoryError {
-			#expect(error.localizedDescription.contains("commit하거나 stash"))
+			#expect(
+				error.localizedDescription.contains(
+					"Commit or stash your changes before continuing the pull."))
 		}
 		try FileManager.default.removeItem(at: repositoryURL.appending(path: "dirty.txt"))
 		try await repository.sync.requestResolvePull(divergence, using: .rebase, at: repositoryURL)

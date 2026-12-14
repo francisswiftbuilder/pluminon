@@ -66,7 +66,6 @@ final class RepositoryWorkspaceAssembly {
 			),
 			actions: .init(
 				didApplyMutation: { refreshedChanges, originalChange, source in
-					output.workspaceViewModel?.didApplyDiffMutation()
 					output.changesViewModel?.didApplyDiffMutation(
 						refreshedChanges,
 						replacing: originalChange,
@@ -75,6 +74,7 @@ final class RepositoryWorkspaceAssembly {
 					output.stashesViewModel?.didChangeWorkingTreeState(
 						hasChanges: output.changesViewModel?.changes.isEmpty == false
 					)
+					await output.workspaceViewModel?.didApplyDiffMutation()
 				},
 				didReceiveError: output.didReceiveError
 			)
@@ -245,7 +245,7 @@ final class RepositoryWorkspaceAssembly {
 				}
 			},
 			focusConflict: { [weak changesViewModel] conflict in
-				await changesViewModel?.didSelectChanges([.conflict(conflict.path)])
+				await changesViewModel?.focusConflict(conflict)
 			}
 		)
 		output.navigation = navigation
@@ -383,9 +383,23 @@ final class RepositoryWorkspaceAssembly {
 				canUnstageAllChanges: {
 					navigation.selectedSection == .changes && changesViewModel.canUnstageAllChanges
 				},
-				selectedBranch: { referencesViewModel.selectedBranch },
-				selectedCommit: { historyViewModel.selectedCommit },
-				selectedRemote: { remotesViewModel.selectedRemote }
+				selectedBranch: {
+					guard let branch = referencesViewModel.selectedBranch,
+						navigation.sidebarSelection == .branch(id: branch.id),
+						navigation.expandedGroups.contains(.branches)
+					else { return nil }
+					return branch
+				},
+				selectedCommit: {
+					guard navigation.selectedSection == .history || navigation.selectedSection == .branches,
+						!operationViewModel.isLoading, !referencesViewModel.isLoading,
+						!syncViewModel.isBlockingLocalRefresh, !viewModel.isLoadingContent
+					else { return nil }
+					return historyViewModel.visibleSelectedCommit
+				},
+				selectedRemote: {
+					navigation.selectedSection == .remotes ? remotesViewModel.selectedRemote : nil
+				}
 			),
 			actions: .init(
 				refresh: viewModel.didRequestRefresh,

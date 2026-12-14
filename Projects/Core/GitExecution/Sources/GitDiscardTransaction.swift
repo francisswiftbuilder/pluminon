@@ -9,6 +9,9 @@ public final class GitDiscardTransaction {
 	private let directoryURL: URL
 	private let repositoryURL: URL
 	private var capturedPaths: [String] = []
+	private var installed: [(path: String, attributes: stat)] = []
+	private var createdDirectories: [URL] = []
+	private var keepReplacements = false
 
 	public init(repositoryURL: URL, gitDirectory: URL) throws {
 		self.repositoryURL = repositoryURL
@@ -23,6 +26,7 @@ public final class GitDiscardTransaction {
 	}
 
 	deinit {
+		guard !keepReplacements else { return }
 		let disposableURL = capturedPaths.isEmpty ? directoryURL : replacementsURL
 		try? FileManager.default.removeItem(at: disposableURL)
 	}
@@ -53,15 +57,54 @@ public final class GitDiscardTransaction {
 
 	public func installReplacement(for path: String) throws {
 		let destination = try workingTreeURL(for: path)
-		try prepareDirectory(for: destination)
+		let source = replacementsURL.appending(path: path)
+		let attributes = try fileAttributes(at: source)
+		var parent = destination.deletingLastPathComponent()
+		var missing: [URL] = []
+		while parent.path != repositoryURL.path && !FileManager.default.fileExists(atPath: parent.path)
+		{
+			missing.append(parent)
+			parent = parent.deletingLastPathComponent()
+		}
+		for directory in missing.reversed() {
+			try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+			createdDirectories.append(directory)
+		}
 		do {
-			try moveExclusively(from: replacementsURL.appending(path: path), to: destination)
+			try moveExclusively(from: source, to: destination)
+			installed.append((path, attributes))
 		} catch let error as POSIXError where error.code == .EEXIST {
 			throw replacementCollision(at: path)
 		}
 	}
 
 	public func rollback() -> Bool {
+		var restored = true
+		for (path, original) in installed.reversed() {
+			do {
+				let destination = try workingTreeURL(for: path)
+				let backup = replacementsURL.appending(path: path)
+				guard matches(try fileAttributes(at: destination), original) else {
+					restored = false
+					continue
+				}
+				try moveExclusively(from: destination, to: backup)
+				keepReplacements = true
+				guard matches(try fileAttributes(at: backup), original) else {
+					try moveExclusively(from: backup, to: destination)
+					keepReplacements = false
+					restored = false
+					continue
+				}
+				keepReplacements = false
+			} catch {
+				restored = false
+				if keepReplacements { break }
+			}
+		}
+		for directory in createdDirectories.reversed() {
+			if rmdir(directory.path) != 0 && errno != ENOENT { restored = false }
+		}
 		capturedPaths = capturedPaths.reversed().filter { path in
 			do {
 				let destination = try workingTreeURL(for: path)
@@ -72,7 +115,22 @@ public final class GitDiscardTransaction {
 				return true
 			}
 		}
-		return capturedPaths.isEmpty
+		return restored && capturedPaths.isEmpty
+	}
+
+	private func fileAttributes(at url: URL) throws -> stat {
+		var attributes = stat()
+		guard lstat(url.path, &attributes) == 0 else {
+			throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+		}
+		return attributes
+	}
+
+	private func matches(_ file: stat, _ installed: stat) -> Bool {
+		file.st_dev == installed.st_dev && file.st_ino == installed.st_ino
+			&& file.st_size == installed.st_size && file.st_mode == installed.st_mode
+			&& file.st_mtimespec.tv_sec == installed.st_mtimespec.tv_sec
+			&& file.st_mtimespec.tv_nsec == installed.st_mtimespec.tv_nsec
 	}
 
 	public func archiveOriginals(using archive: (URL) throws -> Void) throws {

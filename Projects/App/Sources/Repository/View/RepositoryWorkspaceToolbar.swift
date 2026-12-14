@@ -55,15 +55,16 @@ struct RepositoryWorkspaceToolbar: ToolbarContent {
 			let branch = referencesViewModel.currentBranch,
 			let upstream = branch.upstream,
 			let remoteName = branch.upstreamRemoteName,
-			let remote = remotesViewModel.remotes.first(where: { $0.name == remoteName }),
-			remote.fetchError == nil
+			let remote = remotesViewModel.remotes.first(where: { $0.name == remoteName })
 		else { return nil }
 
+		if remote.fetchError != nil { return "Fetch failed" }
+		guard let lastFetch = remote.lastFetchedAt else { return "Not fetched this session" }
 		let upstreamHash =
 			branch.customUpstreamHash
 			?? remote.branches.first(where: { $0.fullName == upstream })?.hash
 		guard upstreamHash == branch.hash else { return nil }
-		return String(localized: "Up to date")
+		return "Up to date · Fetched \(lastFetch.formatted(date: .abbreviated, time: .shortened))"
 	}
 
 	var branchName: String? {

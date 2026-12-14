@@ -3,6 +3,7 @@ import SwiftUI
 
 public struct EqualWidthHSplitView<Leading: View, Center: View, Trailing: View>: NSViewRepresentable
 {
+	private var showsTrailing = true
 	private let leading: Leading
 	private let center: Center?
 	private let trailing: Trailing
@@ -36,6 +37,46 @@ public struct EqualWidthHSplitView<Leading: View, Center: View, Trailing: View>:
 		self.minimumWidths = minimumWidths
 	}
 
+	public func adaptiveInspector() -> some View {
+		AdaptiveInspector(split: self)
+	}
+
+	private struct AdaptiveInspector: View {
+		let split: EqualWidthHSplitView
+		@State private var isCompact = false
+		@State private var showsInspector = true
+		@State private var presentsInspector = false
+
+		var body: some View {
+			let visible = !isCompact && showsInspector
+			let minimumWidth = split.normalizedMinimumWidths.reduce(0, +) + 2
+			split.withInspector(visible)
+				.onGeometryChange(for: Bool.self) { geometry in
+					geometry.size.width < minimumWidth
+				} action: { compact in
+					isCompact = compact
+					presentsInspector = false
+				}
+				.toolbar {
+					ToolbarItem(placement: .primaryAction) {
+						Button(visible ? "Hide Inspector" : "Show Inspector", systemImage: "sidebar.right") {
+							if isCompact { presentsInspector.toggle() } else { showsInspector.toggle() }
+						}
+						.help(visible ? "Hide Inspector" : "Show Inspector")
+						.popover(isPresented: $presentsInspector) {
+							split.trailing.frame(width: 320, height: 380)
+						}
+					}
+				}
+		}
+	}
+
+	private func withInspector(_ visible: Bool) -> Self {
+		var copy = self
+		copy.showsTrailing = center == nil || visible
+		return copy
+	}
+
 	public func makeCoordinator() -> Coordinator {
 		Coordinator()
 	}
@@ -57,7 +98,7 @@ public struct EqualWidthHSplitView<Leading: View, Center: View, Trailing: View>:
 
 		splitView.addSubview(leadingView)
 		if let centerView { splitView.addSubview(centerView) }
-		splitView.addSubview(trailingView)
+		if showsTrailing { splitView.addSubview(trailingView) }
 		return splitView
 	}
 
@@ -67,13 +108,23 @@ public struct EqualWidthHSplitView<Leading: View, Center: View, Trailing: View>:
 		context.coordinator.trailingView?.rootView = SplitPaneRootView(content: trailing)
 		splitView.proportions = normalizedProportions
 		splitView.minimumWidths = normalizedMinimumWidths
+		if let trailingView = context.coordinator.trailingView,
+			showsTrailing != (trailingView.superview != nil)
+		{
+			if showsTrailing {
+				splitView.addSubview(trailingView)
+			} else {
+				trailingView.removeFromSuperview()
+			}
+			splitView.resetDistribution()
+		}
 	}
 
 	private var normalizedProportions: [CGFloat] {
 		guard proportions.count == (center == nil ? 2 : 3), proportions.allSatisfy({ $0 > 0 }) else {
 			return center == nil ? [1, 1] : [1, 1, 1]
 		}
-		return proportions
+		return showsTrailing ? proportions : Array(proportions.prefix(2))
 	}
 
 	private var normalizedMinimumWidths: [CGFloat] {
@@ -81,7 +132,7 @@ public struct EqualWidthHSplitView<Leading: View, Center: View, Trailing: View>:
 		else {
 			return center == nil ? [220, 300] : [180, 260, 200]
 		}
-		return minimumWidths
+		return showsTrailing ? minimumWidths : Array(minimumWidths.prefix(2))
 	}
 
 	private func hostingView<Content: View>(

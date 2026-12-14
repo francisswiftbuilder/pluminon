@@ -33,7 +33,7 @@ public struct LocalGitDiffRepository: GitDiffRepository, GitDiffRepositoryFactor
 				"--find-renames",
 			] + commands.diffOptionArguments(options) + [commit.hash],
 			at: repositoryURL
-		).standardOutput
+		).validatedOutput()
 	}
 
 	public func requestDiff(
@@ -51,17 +51,17 @@ public struct LocalGitDiffRepository: GitDiffRepository, GitDiffRepositoryFactor
 					+ ["--", "/dev/null", change.path],
 				at: repositoryURL,
 				acceptedTerminationStatuses: [0, 1]
-			).standardOutput
+			).validatedOutput()
 		}
 
 		if source == .staged {
-			let paths = [change.path, change.previousPath].compactMap { $0 }
+			let paths = change.stagedPaths
 			return try await runner.requestRun(
 				arguments: ["--literal-pathspecs", "diff", "--cached", "--no-color", "--find-renames"]
 					+ commands.diffOptionArguments(options)
 					+ ["--"] + paths,
 				at: repositoryURL
-			).standardOutput
+			).validatedOutput()
 		}
 
 		return try await runner.requestRun(
@@ -70,7 +70,7 @@ public struct LocalGitDiffRepository: GitDiffRepository, GitDiffRepositoryFactor
 					"--", change.path,
 				],
 			at: repositoryURL
-		).standardOutput
+		).validatedOutput()
 	}
 
 	public func requestAmendDiff(
@@ -79,12 +79,12 @@ public struct LocalGitDiffRepository: GitDiffRepository, GitDiffRepositoryFactor
 		at repositoryURL: URL
 	) async throws -> String {
 		guard let base = try await commands.requestAmendBase(at: repositoryURL) else { return "" }
-		let paths = [change.path, change.previousPath].compactMap { $0 }
+		let paths = change.stagedPaths
 		return try await runner.requestRun(
 			arguments: ["--literal-pathspecs", "diff", "--cached", "--no-color", "--find-renames"]
 				+ commands.diffOptionArguments(options) + [base, "--"] + paths,
 			at: repositoryURL
-		).standardOutput
+		).validatedOutput()
 	}
 
 	public func requestImageDiff(
@@ -109,7 +109,7 @@ public struct LocalGitDiffRepository: GitDiffRepository, GitDiffRepositoryFactor
 		case .unstaged:
 			async let before = commands.requestBlobData(
 				revision: "",
-				path: previousPath,
+				path: change.path,
 				at: repositoryURL
 			)
 			async let after = requestWorkingTreeData(path: change.path, at: repositoryURL)
@@ -181,7 +181,8 @@ public struct LocalGitDiffRepository: GitDiffRepository, GitDiffRepositoryFactor
 			try await requestValidateDiff(
 				expectedDiff, for: change, source: action == .stage ? .unstaged : .staged,
 				options: options, at: repositoryURL)
-			let patch = try GitLinePatchBuilder.makePatch(from: expectedDiff, selection: selection)
+			let patch = try GitLinePatchBuilder.makePatch(
+				from: expectedDiff, selection: selection, action: action)
 			_ = try await runner.requestRun(
 				arguments: applyArguments,
 				at: repositoryURL,
@@ -199,7 +200,7 @@ public struct LocalGitDiffRepository: GitDiffRepository, GitDiffRepositoryFactor
 		at repositoryURL: URL
 	) async throws {
 		try await commands.requestMutation(at: repositoryURL) {
-			let applyArguments: [String]
+			var applyArguments: [String]
 			switch action {
 			case .stage:
 				applyArguments = ["apply", "--cached", "--whitespace=nowarn", "-"]
@@ -212,7 +213,9 @@ public struct LocalGitDiffRepository: GitDiffRepository, GitDiffRepositoryFactor
 			try await requestValidateDiff(
 				expectedDiff, for: change, source: action == .unstage ? .staged : .unstaged,
 				options: options, at: repositoryURL)
-			let patch = try GitHunkPatchBuilder.makePatch(from: expectedDiff, selection: selection)
+			if options.contextLineCount == 0 { applyArguments.insert("--unidiff-zero", at: 1) }
+			let patch = try GitHunkPatchBuilder.makePatch(
+				from: expectedDiff, selection: selection, action: action)
 			_ = try await runner.requestRun(
 				arguments: applyArguments,
 				at: repositoryURL,
@@ -230,7 +233,7 @@ public struct LocalGitDiffRepository: GitDiffRepository, GitDiffRepositoryFactor
 	) async throws {
 		let currentDiff = try await requestDiff(
 			for: change, source: source, options: options, at: repositoryURL)
-		guard currentDiff == expectedDiff else {
+		guard currentDiff.utf8.elementsEqual(expectedDiff.utf8) else {
 			throw GitRepositoryError.commandFailed(
 				"The diff has changed. Review the current changes before applying this action.")
 		}

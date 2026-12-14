@@ -8,9 +8,9 @@ enum RepositorySyncConfirmation {
 	var message: String {
 		switch self {
 		case .forcePush(let remoteName):
-			let destination = remoteName.map { " to \($0)" } ?? ""
+			let destination = remoteName.map { " on \($0)" } ?? ""
 			return
-				"Remote history\(destination) may be rewritten. Only commits previously included in this local branch can be replaced, and further remote changes will be rejected."
+				"Remote history\(destination) may be rewritten. Git will reject the push if the remote has changed since the last review."
 		}
 	}
 

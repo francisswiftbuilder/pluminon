@@ -49,7 +49,6 @@ public final class DefaultRepositoryTabsUseCase: RepositoryTabsUseCase {
 	}
 
 	public func selectRepository(id: SavedRepository.ID) throws {
-		guard try store.requestRepositories().contains(where: { $0.id == id }) else { return }
 		try store.requestSelectRepository(id: id)
 	}
 

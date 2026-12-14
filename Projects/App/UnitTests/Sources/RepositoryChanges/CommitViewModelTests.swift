@@ -202,6 +202,26 @@ struct CommitViewModelTests {
 	}
 
 	@Test
+	func aSuccessfulCommitClearsTheDraftEvenWhenRefreshFails() async throws {
+		var errors: [String] = []
+		let viewModel = makeViewModel(
+			contentUseCase: ChangesContentUseCaseStub(snapshotOperation: { _ in
+				throw GitRepositoryError.commandFailed("Refresh failed")
+			}),
+			changesUseCase: ChangesUseCaseStub(commitRefreshFailure: "Commit succeeded. Refresh failed."),
+			didReceiveError: { errors.append($0) })
+		prepareCommit(viewModel)
+		viewModel.didRequestCommit()
+		try await waitUntil { !viewModel.isLoading }
+		#expect(viewModel.subject.isEmpty)
+		#expect(!viewModel.canCommit)
+		#expect(errors.isEmpty)
+		#expect(viewModel.refreshWarning?.contains("Commit succeeded") == true)
+		viewModel.apply(makeSnapshot(changes: [], commits: [makeCommit()]))
+		#expect(viewModel.refreshWarning == nil)
+	}
+
+	@Test
 	func testFailedCommitPreservesDraftAndAllowsRetry() async throws {
 		try await confirmation("Repository state restored") { recovered in
 			try await confirmation("Commit error reported") { receivedError in
@@ -265,7 +285,41 @@ struct CommitViewModelTests {
 
 		#expect(!model.isAmendingCommit)
 		#expect(!model.canCommit)
+		#expect(model.subject.isEmpty)
+		model.apply(makeSnapshot(changes: [], commits: [commit]))
+		model.didSetAmendingCommit(true)
 		#expect(model.subject == "Keep this edited draft")
+	}
+
+	@Test
+	func amendAndRegularDraftsAreIndependent() {
+		let model = makeViewModel()
+		model.apply(makeSnapshot(changes: [], commits: [makeCommit()]))
+		model.subject = "New work"
+		model.body = "New description"
+		model.didSetAmendingCommit(true)
+		#expect(model.subject == "Current commit")
+		#expect(model.body.isEmpty)
+		model.body = "Amended description"
+		model.didSetAmendingCommit(false)
+		#expect(model.subject == "New work")
+		#expect(model.body == "New description")
+		model.didSetAmendingCommit(true)
+		#expect(model.body == "Amended description")
+	}
+
+	@Test
+	func conflictsBlockCommitEvenWithStagedFiles() {
+		let model = makeViewModel()
+		model.subject = "Resolve"
+		model.apply(
+			makeSnapshot(
+				changes: [
+					.init(
+						path: "file", previousPath: nil, indexState: .modified, workingTreeState: .unchanged)
+				], commits: [makeCommit()], operationState: .conflicted))
+		#expect(!model.canCommit)
+		#expect(model.commitDisabledReason == "Resolve 1 conflict first")
 	}
 
 	private func prepareCommit(_ viewModel: CommitViewModel) {

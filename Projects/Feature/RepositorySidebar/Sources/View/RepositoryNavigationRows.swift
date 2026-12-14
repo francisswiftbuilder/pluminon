@@ -16,6 +16,8 @@ public struct RepositoryNavigationRows: View {
 			sectionRow(.changes, badgeCount: content.changeCount)
 			sectionRow(.history)
 			sectionRow(.tree)
+			sectionRow(.stashes, badgeCount: content.stashes.count)
+			sectionRow(.remotes, badgeCount: content.remotes.count)
 		}
 
 		Section(isExpanded: expansion(for: .branches)) {
@@ -39,7 +41,7 @@ public struct RepositoryNavigationRows: View {
 			}
 		} header: {
 			HStack {
-				Text("Remotes")
+				Text("Remote Branches")
 				if content.remotes.contains(where: { $0.fetchError != nil }) {
 					Image(systemName: "exclamationmark.circle")
 						.foregroundStyle(.secondary)
@@ -76,7 +78,18 @@ public struct RepositoryNavigationRows: View {
 					.help("\(stash.reference) · \(stash.subject)")
 			}
 		} header: {
-			Text("Stashes").contextMenu {
+			HStack {
+				Button("Saved Stashes") { actions.select(.section(.stashes)) }
+					.buttonStyle(.plain)
+				Spacer()
+				Button("Save Stash…", systemImage: "plus") {
+					actions.select(.section(.stashes))
+				}
+				.labelStyle(.iconOnly)
+				.buttonStyle(.borderless)
+				.help("Save Stash…")
+			}
+			.contextMenu {
 				Button("Manage Stashes…", systemImage: "archivebox") {
 					actions.select(.section(.stashes))
 				}

@@ -317,6 +317,37 @@ struct WorkspaceViewModelTests {
 	}
 
 	@Test
+	func syncLabelsDistinguishPullAndPushDestinations() async throws {
+		let branch = GitBranch(
+			name: "topic", shortHash: "a1b2c3d", upstream: "origin/main",
+			isCurrent: true, pushRemoteName: "fork", upstreamRemoteName: "origin",
+			upstreamRemoteReference: "refs/heads/main")
+		let origin = GitRemote(name: "origin", fetchURL: nil, pushURL: nil)
+		let fork = GitRemote(
+			name: "fork", fetchURL: "https://example.com/view",
+			pushURL: "https://user:secret@example.com/publish?token=hidden",
+			branches: [
+				.init(
+					name: "topic", fullName: "fork/topic", remoteName: "fork", shortHash: "b1c2d3e",
+					hash: "b1c2d3e")
+			])
+		let workspace = makeRepositoryWorkspace(
+			repository: GitRepositoryStub(branches: [branch], remotes: [origin, fork]))
+		workspace.viewModel.didChooseRepository(URL(fileURLWithPath: "/tmp/Pluminon"))
+		let model = workspace.syncViewModel
+		try await waitUntil { model.canPull }
+		#expect(model.pullTitle == "Pull from origin/main")
+		#expect(model.pushTitle() == "Push to fork/topic")
+		#expect(model.pushTitle(remoteName: "origin") == "Push to origin/main")
+		model.didPresentForcePushConfirmation()
+		#expect(model.forcePushDestination == "fork/topic")
+		#expect(model.forcePushSummary.contains("topic (a1b2c3d) → fork/topic (b1c2d3e)"))
+		#expect(model.forcePushSummary.contains("https://example.com/publish"))
+		#expect(!model.forcePushSummary.contains("secret"))
+		#expect(!model.forcePushSummary.contains("hidden"))
+	}
+
+	@Test
 	func testForcePushRequiresConfirmationAndUsesCapturedRemote() async throws {
 		let recorder = GitRepositoryRecorder()
 		let branch = GitBranch(
@@ -695,6 +726,15 @@ struct WorkspaceViewModelTests {
 		#expect(navigation.sidebarSelection == .branch(id: branch.id))
 		#expect(workspace.referencesViewModel.selectedBranchID == branch.id)
 		#expect(workspace.historyViewModel.historyFocusRequest?.commitID == "commit-7")
+		let commands = workspace.focusedActionsViewModel
+		#expect(commands.focusedActions.selectedCommitHash == "short-7")
+		#expect(commands.focusedActions.revertSelectedCommit != nil)
+		navigation.selectSidebarItem(.section(.changes))
+		#expect(commands.focusedActions.selectedCommitHash == nil)
+		#expect(commands.focusedActions.revertSelectedCommit == nil)
+		#expect(commands.focusedActions.cherryPickSelectedCommit == nil)
+		#expect(commands.focusedActions.resetSelectedCommit == nil)
+		#expect(commands.focusedActions.renameSelectedBranch == nil)
 	}
 
 	@Test

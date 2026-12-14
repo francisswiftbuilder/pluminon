@@ -26,19 +26,19 @@ public struct LocalGitCommitPlanningRepository: GitCommitPlanningRepository,
 		let head = try await worktree.requestHeadHash(at: repositoryURL)
 		let entries = try await runner.requestRun(
 			arguments: ["ls-files", "--stage", "-z"], at: repositoryURL
-		).standardOutput
+		).validatedOutput()
 		let changes = try await commands.requestWorkingTreeChanges(at: repositoryURL).filter(\.isStaged)
 		var units: [GitCommitUnit] = []
 		for change in changes {
 			try Task.checkCancellation()
 			let diff = try await runner.requestRun(
 				arguments: [
-					"--literal-pathspecs", "diff", "--cached", "--binary", "--full-index",
+					"--literal-pathspecs", "diff", "--cached", "--default-prefix", "--binary", "--full-index",
 					"--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--unified=0",
-					"--", change.path,
-				] + [change.previousPath].compactMap { $0 },
+					"--",
+				] + change.stagedPaths,
 				at: repositoryURL
-			).standardOutput
+			).validatedOutput()
 			units.append(contentsOf: try GitCommitUnitParser.parse(diff, path: change.path))
 		}
 		let recentMessages: [String]
@@ -59,8 +59,8 @@ public struct LocalGitCommitPlanningRepository: GitCommitPlanningRepository,
 		}
 		let currentEntries = try await runner.requestRun(
 			arguments: ["ls-files", "--stage", "-z"], at: repositoryURL
-		).standardOutput
-		guard entries == currentEntries,
+		).validatedOutput()
+		guard entries.utf8.elementsEqual(currentEntries.utf8),
 			head == (try await worktree.requestHeadHash(at: repositoryURL)),
 			branchReference == (try await worktree.requestHeadBranchReference(at: repositoryURL))
 		else { throw GitCommitPlanError.repositoryChanged }

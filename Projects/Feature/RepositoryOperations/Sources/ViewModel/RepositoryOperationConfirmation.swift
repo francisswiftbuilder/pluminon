@@ -1,12 +1,14 @@
+import Foundation
 import SharedRepositoryStateInterface
 
 enum RepositoryOperationConfirmation {
-	case operation(RepositoryOperationAction, RepositoryOperationKind)
+	case operation(RepositoryOperationAction, RepositoryOperation, URL)
 	case hardReset(RepositoryResetPresentation)
 
 	var title: String {
 		switch self {
-		case .operation(let action, let operation):
+		case .operation(let action, let reviewed, _):
+			let operation = reviewed.kind
 			return operationTitle(action: action, operation: operation)
 		case .hardReset: return "Hard Reset"
 		}
@@ -14,7 +16,8 @@ enum RepositoryOperationConfirmation {
 
 	var message: String {
 		switch self {
-		case .operation(let action, let operation):
+		case .operation(let action, let reviewed, _):
+			let operation = reviewed.kind
 			switch action {
 			case .abort:
 				return
@@ -34,7 +37,8 @@ enum RepositoryOperationConfirmation {
 
 	var actionTitle: String {
 		switch self {
-		case .operation(let action, let operation):
+		case .operation(let action, let reviewed, _):
+			let operation = reviewed.kind
 			return operationTitle(action: action, operation: operation)
 		case .hardReset: return "Hard Reset"
 		}

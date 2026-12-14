@@ -280,14 +280,16 @@ struct WorkspaceAutomaticRefreshTests {
 		continuation.yield(["/repo/Source.swift"])
 		try await waitUntil { await gate.totalCallCount() == 2 }
 		await content.update(revision: 3)
+		await gate.resumeCall(2)
 		if partialMutation {
-			model.didApplyDiffMutation()
+			await model.didApplyDiffMutation()
+			#expect(received.last == "Revision3.swift")
+			#expect(await content.lastReadReloadedMetadata == false)
 		} else {
-			await gate.resumeCall(2)
 			model.didProduceSnapshot(try await content.loadSnapshot(at: URL(fileURLWithPath: "/repo")))
 		}
 		await gate.resumeCall(1)
-		let nextRead = partialMutation ? 2 : 3
+		let nextRead = 3
 		try await waitUntil { await gate.totalCallCount() == nextRead + 1 }
 		await gate.resumeCall(nextRead)
 		try await waitUntil { received.last == "Revision3.swift" }

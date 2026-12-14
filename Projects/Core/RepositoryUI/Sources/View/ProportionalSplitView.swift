@@ -6,6 +6,11 @@ public final class ProportionalSplitView: NSSplitView {
 	var minimumWidths: [CGFloat] = [180, 260, 200]
 	private var didApplyInitialDistribution = false
 
+	func resetDistribution() {
+		didApplyInitialDistribution = false
+		needsLayout = true
+	}
+
 	public override func layout() {
 		super.layout()
 		applyInitialDistributionIfNeeded()

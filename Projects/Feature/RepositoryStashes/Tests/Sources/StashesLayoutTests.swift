@@ -19,6 +19,23 @@ struct StashesLayoutTests {
 		func update(sources: [RepositorySearchSource]) {}
 	}
 
+	@Test
+	func emptyStashFitsAboveTheActionBarInAShortWindow() {
+		let preferences = WorkspaceDiffPreferences()
+		let model = StashesViewModel(
+			dependencies: .init(
+				useCase: StashesUseCaseStub(), preferences: preferences,
+				repositoryURL: { URL(fileURLWithPath: "/tmp/StashLayout") }),
+			actions: .init(didProduceSnapshot: { _ in }, didReceiveError: { _ in }))
+		let controller = NSHostingController(
+			rootView: StashesView(
+				diffSearchViewModel: LayoutSearchState(), stashesViewModel: model,
+				diffPreferences: preferences, onDiffOptionsChanged: {}))
+
+		let minimumSize = controller.sizeThatFits(in: .zero)
+		#expect(minimumSize.height <= 560)
+	}
+
 	@Test(arguments: [540.0, 980.0, 1400.0], [ColorScheme.light, .dark])
 	func selectedStashUsesTwoPanesAboveTheActionBar(width: Double, colorScheme: ColorScheme)
 		async throws

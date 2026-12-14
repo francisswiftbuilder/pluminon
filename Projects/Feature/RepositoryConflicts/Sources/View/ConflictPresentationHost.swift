@@ -16,7 +16,7 @@ public struct ConflictPresentationHost<Content: View>: View {
 		content
 			.confirmationDialog(
 				viewModel.pendingConfirmation?.title ?? "Confirm Conflict Resolution",
-				isPresented: confirmationPresentation
+				isPresented: confirmationPresentation, titleVisibility: .visible
 			) {
 				if let confirmation = viewModel.pendingConfirmation {
 					Button(confirmation.actionTitle, role: .destructive) {

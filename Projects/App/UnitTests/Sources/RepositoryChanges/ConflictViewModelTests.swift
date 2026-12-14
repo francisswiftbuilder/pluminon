@@ -62,6 +62,13 @@ struct ConflictViewModelTests {
 
 		#expect(viewModel.canResolveFile(conflict))
 		viewModel.didResolve(conflict, using: resolution)
+		#expect(viewModel.pendingConfirmation != nil)
+		#expect(results.isEmpty)
+		viewModel.didDismissPendingConfirmation()
+		#expect(viewModel.pendingConfirmation == nil)
+		#expect(results.isEmpty)
+		viewModel.didResolve(conflict, using: resolution)
+		viewModel.didConfirmPendingConfirmation()
 		try await waitUntil { !viewModel.isLoading }
 
 		#expect(results.count == 1)

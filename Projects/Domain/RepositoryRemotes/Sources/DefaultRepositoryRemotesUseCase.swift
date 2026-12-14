@@ -32,9 +32,10 @@ public struct DefaultRepositoryRemotesUseCase: RepositoryRemotesUseCase {
 	public func renameRemote(
 		named name: String,
 		to newName: String,
-		at repositoryURL: URL
+		expecting reviewed: GitRemote? = nil, at repositoryURL: URL
 	) async throws -> RepositorySnapshot {
-		try await repository.requestRenameRemote(named: name, to: newName, at: repositoryURL)
+		try await repository.requestRenameRemote(
+			named: name, to: newName, expecting: reviewed, at: repositoryURL)
 		return try await loadSnapshot(repositoryURL)
 	}
 
@@ -42,21 +43,23 @@ public struct DefaultRepositoryRemotesUseCase: RepositoryRemotesUseCase {
 		named name: String,
 		fetchURL: String,
 		pushURL: String?,
-		at repositoryURL: URL
+		expecting reviewed: GitRemote? = nil, at repositoryURL: URL
 	) async throws -> RepositorySnapshot {
 		try await repository.requestUpdateRemote(
 			named: name,
 			fetchURL: fetchURL,
 			pushURL: pushURL,
-			at: repositoryURL
+			expecting: reviewed, at: repositoryURL
 		)
 		return try await loadSnapshot(repositoryURL)
 	}
 
-	public func deleteRemote(named name: String, at repositoryURL: URL) async throws
+	public func deleteRemote(
+		named name: String, expecting reviewed: GitRemote? = nil, at repositoryURL: URL
+	) async throws
 		-> RepositorySnapshot
 	{
-		try await repository.requestDeleteRemote(named: name, at: repositoryURL)
+		try await repository.requestDeleteRemote(named: name, expecting: reviewed, at: repositoryURL)
 		return try await loadSnapshot(repositoryURL)
 	}
 }

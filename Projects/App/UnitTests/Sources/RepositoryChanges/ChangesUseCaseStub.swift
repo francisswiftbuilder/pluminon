@@ -12,6 +12,7 @@ struct ChangesUseCaseStub: RepositoryChangesUseCase, RepositoryDiffUseCase, Repo
 			_, _, _, _ in
 			fatalError()
 		}
+	var commitRefreshFailure: String?
 	var commitOperation:
 		@Sendable (String, String, GitBranch?, URL) async throws -> RepositorySnapshot = {
 			_, _, _, _ in
@@ -143,14 +144,20 @@ struct ChangesUseCaseStub: RepositoryChangesUseCase, RepositoryDiffUseCase, Repo
 		subject: String,
 		body: String,
 		amending branch: GitBranch?,
-		at repositoryURL: URL
-	) async throws -> RepositorySnapshot {
-		try await commitOperation(subject, body, branch, repositoryURL)
+		review: RepositorySnapshot.CommitReview?, at repositoryURL: URL
+	) async throws -> RepositoryReferenceMutationResult {
+		if let commitRefreshFailure {
+			return RepositoryReferenceMutationResult(snapshot: nil, message: commitRefreshFailure)
+		}
+		return RepositoryReferenceMutationResult(
+			snapshot: try await commitOperation(subject, body, branch, repositoryURL))
 	}
 
-	func amendWithoutEditingMessage(expecting branch: GitBranch, at repositoryURL: URL) async throws
-		-> RepositorySnapshot
+	func amendWithoutEditingMessage(
+		expecting branch: GitBranch, review: RepositorySnapshot.CommitReview?, at repositoryURL: URL
+	) async throws
+		-> RepositoryReferenceMutationResult
 	{
-		try await amendOperation(repositoryURL)
+		RepositoryReferenceMutationResult(snapshot: try await amendOperation(repositoryURL))
 	}
 }

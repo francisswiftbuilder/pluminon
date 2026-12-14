@@ -117,7 +117,9 @@ public final class SwiftDataSavedRepositoryStore: SavedRepositoryStore {
 	}
 
 	public func requestSelectRepository(id: UUID?) throws {
-		for record in try requestRecords() {
+		let records = try requestRecords()
+		if let id, !records.contains(where: { $0.id == id }) { return }
+		for record in records {
 			record.isSelected = record.id == id
 		}
 		try requestSaveContext()

@@ -86,7 +86,17 @@ struct GitReferenceMutationTests {
 		}
 	}
 
-	@Test(arguments: ["delete", "force", "setUpstream"])
+	@Test
+	func markerWarningsAlsoCoverMalformedAndMixedLineEndings() {
+		for text in ["start\r\n<<<<<<< HEAD\nleft\n", "correct\n=======\r\n", ">>> other\n"] {
+			let content = GitConflictContent(
+				base: nil, current: nil, incoming: nil,
+				workingTree: text, hunks: [], markerLength: 3)
+			#expect(content.hasConflictMarkers)
+		}
+	}
+
+	@Test(arguments: ["delete", "push", "force", "setUpstream"])
 	func reviewedPushUsesTheSameRemoteAfterItsAliasIsRepointed(operation: String) async throws {
 		let context = try await makeContext()
 		let approved = try await makeRemote(in: context, name: "approved=source.git")
@@ -121,6 +131,9 @@ struct GitReferenceMutationTests {
 					globalConfigurationURL: context.url.appending(path: ".git/app.config"))))
 
 		switch operation {
+		case "push":
+			try await repository.sync.requestPush(
+				.upstream(), expecting: branch, remotes: remotes, at: context.url)
 		case "force":
 			try await repository.sync.requestForcePush(
 				.upstream(), expecting: branch, remotes: remotes, at: context.url)
@@ -222,6 +235,45 @@ struct GitReferenceMutationTests {
 		let actual = try #require(remotes.first { $0.name == "team/origin" })
 		#expect(actual.branches.map(\.name) == ["main"])
 		#expect(actual.branches.map(\.remoteName) == ["team/origin"])
+	}
+
+	@Test
+	func staleRemoteEditsAreRejectedEvenWhenTheNameStillExists() async throws {
+		let context = try await makeContext()
+		_ = try await makeRemote(in: context)
+		let remote = try #require(
+			try await context.repository.content.requestRemotes(at: context.url).first)
+		_ = try await run(["remote", "set-url", "origin", "https://example.com/new.git"], in: context)
+		await #expect(throws: GitRepositoryError.self) {
+			try await context.repository.remotes.requestDeleteRemote(
+				named: remote.name, expecting: remote, at: context.url)
+		}
+		#expect(
+			try await run(["remote", "get-url", "origin"], in: context) == "https://example.com/new.git")
+	}
+
+	@Test(arguments: ["branch", "index", "head"])
+	func ordinaryCommitRejectsAStaleReview(change: String) async throws {
+		let context = try await makeContext()
+		let file = context.url.appending(path: "reviewed.txt")
+		try Data("review".utf8).write(to: file)
+		_ = try await run(["add", "reviewed.txt"], in: context)
+		let review = try #require(
+			try await context.repository.content.requestReviewedState(at: context.url).review)
+		switch change {
+		case "branch": _ = try await run(["switch", "-c", "other"], in: context)
+		case "index":
+			try Data("different".utf8).write(to: file)
+			_ = try await run(["add", "reviewed.txt"], in: context)
+		default:
+			_ = try await run(["commit", "-m", "other"], in: context)
+		}
+		let before = try await run(["rev-parse", "HEAD"], in: context)
+		await #expect(throws: GitRepositoryError.self) {
+			try await context.repository.commit.requestCommit(
+				subject: "review", body: "", review: review, at: context.url)
+		}
+		#expect(try await run(["rev-parse", "HEAD"], in: context) == before)
 	}
 
 	@Test

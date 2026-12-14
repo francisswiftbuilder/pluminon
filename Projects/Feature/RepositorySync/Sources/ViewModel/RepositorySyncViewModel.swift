@@ -114,8 +114,50 @@ public final class RepositorySyncViewModel {
 		state.pushAction
 	}
 
+	public var pullTitle: String {
+		guard let branch = currentBranch, let upstream = branch.upstream else {
+			return "Pull Current Branch"
+		}
+		if let remote = branch.upstreamRemoteName, let name = branch.upstreamBranchName {
+			return "Pull from \(remote)/\(name)"
+		}
+		return "Pull from \(upstream)"
+	}
+
+	public func pushTitle(remoteName: String? = nil) -> String {
+		guard let branch = currentBranch,
+			let target = branch.pushDestination(selected: remoteName, remotes: remotes)
+		else { return "Push Current Branch" }
+		return "Push to \(target.remote)/\(target.name)"
+	}
+
+	var forcePushDestination: String? {
+		guard case .forcePush(let selected) = pendingConfirmation, let context = forcePushContext,
+			let target = context.branch.pushDestination(selected: selected, remotes: context.remotes)
+		else { return nil }
+		return "\(target.remote)/\(target.name)"
+	}
+
+	var forcePushSummary: String {
+		guard case .forcePush(let selected) = pendingConfirmation, let context = forcePushContext,
+			let target = context.branch.pushDestination(selected: selected, remotes: context.remotes)
+		else { return "Refresh the repository to confirm the push destination." }
+		let branch = context.branch
+		let remote = context.remotes.first { $0.name == target.remote }
+		let tracking =
+			target.remote == branch.upstreamRemoteName && target.name == branch.upstreamBranchName
+		let hash =
+			(tracking ? branch.customUpstreamHash : nil)
+			?? remote?.branches.first { $0.name == target.name }?.hash
+		let tip = hash.map { String($0.prefix(12)) } ?? "no known remote commit"
+		let urls = remote?.displayPushURLs ?? []
+		return
+			(["\(branch.name) (\(branch.shortHash)) → \(target.remote)/\(target.name) (\(tip))"] + urls)
+			.joined(separator: "\n")
+	}
+
 	public var forcePushConfirmationTitle: String {
-		"Force Push \(currentBranch?.name ?? "No Branch")?"
+		"Force Push \(forcePushContext?.branch.name ?? currentBranch?.name ?? "No Branch")?"
 	}
 
 	public func apply(_ snapshot: RepositorySnapshot) {
@@ -454,5 +496,30 @@ public final class RepositorySyncViewModel {
 			else { return }
 			actions.didProduceSnapshot(snapshot)
 		}
+	}
+}
+
+extension GitBranch {
+	fileprivate var upstreamBranchName: String? {
+		guard let reference = upstreamRemoteReference, reference.hasPrefix("refs/heads/") else {
+			return nil
+		}
+		return String(reference.dropFirst("refs/heads/".count))
+	}
+
+	fileprivate func pushDestination(selected: String?, remotes: [GitRemote]) -> (
+		remote: String, name: String
+	)? {
+		if upstream == nil {
+			guard let remote = selected ?? (remotes.count == 1 ? remotes.first?.name : nil)
+			else { return nil }
+			return (remote, name)
+		}
+		guard let remote = selected ?? pushRemoteName ?? upstreamRemoteName else { return nil }
+		if remote == upstreamRemoteName {
+			guard let upstreamBranchName else { return nil }
+			return (remote, upstreamBranchName)
+		}
+		return (remote, name)
 	}
 }

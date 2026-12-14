@@ -18,6 +18,7 @@ public struct ChangesView: View {
 	private let repositoryName: String
 	private let currentBranchStatus: String
 	private let repositoryURL: URL?
+	private let saveStash: (() -> Void)?
 	private let onDiffOptionsChanged: () -> Void
 
 	public init(
@@ -31,6 +32,7 @@ public struct ChangesView: View {
 		repositoryName: String,
 		currentBranchStatus: String,
 		repositoryURL: URL?,
+		saveStash: (() -> Void)? = nil,
 		onDiffOptionsChanged: @escaping () -> Void
 	) {
 		self.diffSearchState = diffSearchState
@@ -44,6 +46,7 @@ public struct ChangesView: View {
 		self.currentBranchStatus = currentBranchStatus
 		self.repositoryURL = repositoryURL
 		self.onDiffOptionsChanged = onDiffOptionsChanged
+		self.saveStash = saveStash
 	}
 
 	public var body: some View {
@@ -74,10 +77,14 @@ public struct ChangesView: View {
 			ChangesInspectorPane(viewModel: viewModel, diffViewModel: diffViewModel)
 				.frame(maxWidth: .infinity)
 		}
+		.adaptiveInspector()
 		.navigationTitle(repositoryName)
 		.navigationSubtitle(currentBranchStatus)
 		.safeAreaInset(edge: .bottom) {
-			CommitBar(viewModel: commitViewModel) {
+			CommitBar(
+				viewModel: commitViewModel, includedCount: viewModel.includedCount,
+				hiddenCount: viewModel.hiddenIncludedCount, saveStash: saveStash
+			) {
 				if let planningViewModel {
 					CommitPlanButton(
 						viewModel: planningViewModel,

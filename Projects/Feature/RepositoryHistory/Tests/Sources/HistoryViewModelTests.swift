@@ -1,7 +1,10 @@
+import AppKit
 import CoreRepositoryDiffInterface
 import Foundation
+import SharedGitDiffInterface
 import SharedGitErrorInterface
 import SharedRepositoryStateInterface
+import SwiftUI
 import Testing
 
 @testable import FeatureRepositoryHistory
@@ -40,6 +43,18 @@ struct HistoryViewModelTests {
 		try await waitUntil { !model.isLoadingCommitDiff }
 		#expect(errors.count == 1)
 		#expect(errors.first?.contains("Current error") == true)
+	}
+
+	@Test
+	func filteredParentsDoNotAccumulateGraphLanes() throws {
+		let commits = (0..<2000).map { index in
+			GitCommit(
+				hash: "\(index)", shortHash: "\(index)", parentHashes: ["hidden-\(index)"],
+				author: "Pluminon", date: .distantPast, references: [], subject: "Visible", body: "")
+		}
+		let items = try CommitGraphLayoutBuilder.buildCancellable(commits: commits)
+		#expect(items.count == commits.count)
+		#expect(items.allSatisfy { $0.lane == 0 && $0.bottomColumns.isEmpty })
 	}
 
 	@Test
@@ -187,6 +202,10 @@ struct HistoryViewModelTests {
 
 		#expect(viewModel.displayedCommitGraphItems.count == 2)
 		try await waitUntil { viewModel.displayedCommitGraphItems.map(\.commit) == [commits[1]] }
+		#expect(viewModel.visibleSelectedCommit == commits[1])
+		viewModel.didChangeSearchText("no matching commit")
+		try await waitUntil { viewModel.displayedCommitGraphItems.isEmpty }
+		#expect(viewModel.visibleSelectedCommit == nil)
 	}
 
 	@Test
@@ -223,6 +242,61 @@ struct HistoryViewModelTests {
 		)
 
 		#expect(viewModel.hasWorkingTreeChanges)
+	}
+
+	private final class LayoutSearchState: DiffSearchState {
+		let query = ""
+		let isPresented = false
+		let currentMatchID: String? = nil
+		let currentSourceID: Int? = nil
+		func activeRange(for sourceID: Int) -> DiffTextRange? { nil }
+		func update(sources: [RepositorySearchSource]) {}
+	}
+
+	@Test
+	func resizingHistoryKeepsTheSelectedCommitAndSpaceForTheDiff() async throws {
+		let model = makeViewModel()
+		let commit = makeCommit(index: 1)
+		model.apply(makeSnapshot(commits: [commit]))
+		try await waitUntil { model.visibleSelectedCommit == commit }
+		let controller = NSHostingController(
+			rootView: HistoryView(
+				diffSearchViewModel: LayoutSearchState(), historyViewModel: model,
+				diffPreferences: WorkspaceDiffPreferences(), repositoryName: "Pluminon",
+				currentBranchStatus: "main", operationState: .normal, isOperationLoading: false,
+				canCheckoutCommit: true, remoteNames: [],
+				commitActions: .init(
+					cherryPick: { _ in }, revert: { _ in }, createBranch: { _ in },
+					checkoutCommit: { _ in }, createTag: { _ in }, reset: { _ in }),
+				onDiffOptionsChanged: {}))
+		controller.sizingOptions = []
+		let window = NSWindow(
+			contentRect: .init(x: 0, y: 0, width: 980, height: 540),
+			styleMask: [.borderless], backing: .buffered, defer: false)
+		window.isReleasedWhenClosed = false
+		window.contentViewController = controller
+		controller.viewWillAppear()
+		controller.viewDidAppear()
+		defer {
+			controller.viewWillDisappear()
+			controller.viewDidDisappear()
+			window.close()
+			model.onDisappear()
+		}
+		func split(in view: NSView) -> NSSplitView? {
+			if let split = view as? NSSplitView { return split }
+			return view.subviews.lazy.compactMap { split(in: $0) }.first
+		}
+		for (width, count) in [(980.0, 3), (620.0, 2), (980.0, 3)] {
+			window.setContentSize(.init(width: width, height: 540))
+			try await waitUntil {
+				controller.view.layoutSubtreeIfNeeded()
+				return split(in: controller.view)?.arrangedSubviews.count == count
+			}
+			let panes = try #require(split(in: controller.view)?.arrangedSubviews)
+			#expect(panes[1].frame.width >= 299)
+			#expect(model.visibleSelectedCommit == commit)
+		}
 	}
 
 	private func makeViewModel(

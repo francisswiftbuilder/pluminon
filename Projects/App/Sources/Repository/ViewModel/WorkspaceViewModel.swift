@@ -375,8 +375,23 @@ final class WorkspaceViewModel {
 		actions.refreshDiffPresentation()
 	}
 
-	func didApplyDiffMutation() {
+	func didApplyDiffMutation() async {
 		snapshotRevision += 1
+		guard let latestSnapshot, let repositoryURL else { return }
+		let revision = snapshotRevision
+		do {
+			let snapshot = try await contentUseCase.refreshWorkingTree(
+				in: latestSnapshot, at: repositoryURL)
+			guard revision == snapshotRevision else { return }
+			try apply(snapshot, at: repositoryURL, revalidatesSelectedContent: false)
+		} catch is CancellationError {
+			return
+		} catch {
+			guard revision == snapshotRevision, self.repositoryURL == repositoryURL else { return }
+			alertMessage =
+				"The change was applied, but the repository could not be refreshed. "
+				+ error.localizedDescription
+		}
 	}
 
 	func didProduceSnapshot(_ snapshot: RepositorySnapshot) {

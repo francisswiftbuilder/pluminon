@@ -49,7 +49,8 @@ struct ConflictHunkView: View {
 					Button("Accept \(currentLabel)") { onResolve(.current) }
 					Button("Accept \(incomingLabel)") { onResolve(.incoming) }
 					Button("Accept Both") { onResolve(.both) }
-						.buttonStyle(.borderedProminent)
+						.help(
+							"Insert both versions in order. Review the result before marking the file resolved.")
 				}
 
 				HStack {

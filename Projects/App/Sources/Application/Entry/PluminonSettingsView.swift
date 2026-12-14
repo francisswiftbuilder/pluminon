@@ -3,7 +3,8 @@ import FeatureSettings
 import SwiftUI
 
 struct PluminonSettingsView: View {
-	@State private var selectedTab = PluminonSettingsTab.general
+	@Environment(\.pluminonSettingsTab) private var settingsTab
+	@State private var localTab = PluminonSettingsTab.general
 	private let accountViewModel: GitAccountViewModel
 
 	init(accountViewModel: GitAccountViewModel) {
@@ -11,7 +12,8 @@ struct PluminonSettingsView: View {
 	}
 
 	var body: some View {
-		TabView(selection: $selectedTab) {
+		let selection = settingsTab ?? $localTab
+		TabView(selection: selection) {
 			Tab("General", systemImage: "gearshape", value: PluminonSettingsTab.general) {
 				GeneralSettingsView {
 					GitIdentitySection(viewModel: accountViewModel, showsSaveActions: true)
@@ -28,7 +30,7 @@ struct PluminonSettingsView: View {
 				GitAccountSetupView(viewModel: accountViewModel, isOnboarding: false)
 			}
 		}
-		.frame(width: 540, height: selectedTab == .general ? 420 : 280)
+		.frame(width: 540, height: selection.wrappedValue == .general ? 420 : 280)
 	}
 
 }

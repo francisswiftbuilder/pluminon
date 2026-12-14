@@ -207,9 +207,21 @@ public struct DiffView: View {
 				message: "Neither version contains a supported image.",
 				systemImage: "photo.badge.exclamationmark"
 			)
+		} else if diff.isEmpty && (sourceID != nil || filePath != nil) && options.ignoresWhitespace {
+			ContentUnavailableView {
+				Label("No Visible Changes", systemImage: "text.magnifyingglass")
+			} description: {
+				Text("Whitespace differences are hidden.")
+			} actions: {
+				Button("Show Whitespace") {
+					options.ignoresWhitespace = false
+					onOptionsChanged()
+				}
+			}
 		} else if diff.isEmpty {
 			presentationViews.empty(
-				title: "No Diff Selected",
+				title: sourceID == nil && filePath == nil
+					? "Select a file to view changes" : "No Text Diff",
 				systemImage: "doc.text.magnifyingglass"
 			)
 		} else if viewerModel.presentation == nil {
@@ -263,7 +275,7 @@ public struct DiffView: View {
 	}
 
 	private var displayedFilePath: String? {
-		if currentFileIsImage || (isLoadingDiff && !displaysCurrentSource) {
+		if diff.isEmpty || currentFileIsImage || (isLoadingDiff && !displaysCurrentSource) {
 			return filePath
 		}
 		return viewerModel.presentation?.input.filePath ?? filePath

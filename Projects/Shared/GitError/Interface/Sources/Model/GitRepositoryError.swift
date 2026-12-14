@@ -18,31 +18,31 @@ public enum GitRepositoryError: LocalizedError, Sendable {
 	public var errorDescription: String? {
 		switch self {
 		case .invalidRepository:
-			return "선택한 폴더는 Git 저장소가 아닙니다."
+			return "Choose a folder that contains a Git repository."
 		case .invalidRemoteURL:
-			return "올바른 Git 저장소 URL을 입력해 주세요."
+			return "Enter a valid Git repository URL."
 		case .repositoryAlreadyExists:
-			return "선택한 위치에 같은 이름의 폴더가 이미 있습니다."
+			return "A folder with this name already exists at the selected location."
 		case .authentication(let message):
-			return message.isEmpty ? "Git 인증에 실패했습니다." : message
+			return message.isEmpty ? "Git authentication failed." : message
 		case .hostVerification(let message):
-			return message.isEmpty ? "원격 호스트의 신원을 확인할 수 없습니다." : message
+			return message.isEmpty ? "The identity of the remote host could not be verified." : message
 		case .network(let message):
-			return message.isEmpty ? "원격 저장소에 연결할 수 없습니다." : message
+			return message.isEmpty ? "Could not connect to the remote repository." : message
 		case .timeout:
-			return "Git 네트워크 작업 시간이 초과되었습니다."
+			return "The Git network request timed out."
 		case .commandFailed(let message):
-			return message.isEmpty ? "Git 명령을 실행하지 못했습니다." : message
+			return message.isEmpty ? "The Git command failed." : message
 		case .referenceOperationFailed(let message, _):
 			return message
 		case .invalidOutput:
-			return "Git 출력 형식을 해석하지 못했습니다."
+			return "Could not read the Git response."
 		case .invalidFilePath:
-			return "저장소 밖의 파일은 열 수 없습니다."
+			return "Choose a file inside the repository."
 		case .fileUnavailable:
-			return "파일을 읽을 수 없습니다."
+			return "Could not read this file."
 		case .fileTooLarge:
-			return "미리보기에는 파일이 너무 큽니다."
+			return "This file is too large to preview."
 		}
 	}
 }

@@ -118,8 +118,9 @@ struct RepositoryStashesUseCaseTests {
 		_ = try await changes.stage(before.changes, at: context.url)
 		let commit = DefaultRepositoryCommitUseCase(
 			repository: context.repository.commit, loadSnapshot: content.loadSnapshot)
-		let after = try await commit.commit(
+		let result = try await commit.commit(
 			subject: "Update", body: "", amending: nil, at: context.url)
+		let after = try #require(result.snapshot)
 		#expect(after.changes.isEmpty)
 		#expect(after.commits.first?.subject == "Update")
 		#expect(after.tagsWarning != nil)

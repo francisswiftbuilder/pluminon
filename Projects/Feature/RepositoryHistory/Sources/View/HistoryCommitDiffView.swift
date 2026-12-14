@@ -13,7 +13,7 @@ struct HistoryCommitDiffView: View {
 			searchModel: searchViewModel,
 			options: $preferences.options,
 			presentationMode: $preferences.presentationMode,
-			file: historyViewModel.selectedCommitFile,
+			file: historyViewModel.previewedCommitFile,
 			imageDiff: historyViewModel.commitImageDiff,
 			beforeImageTitle: "Parent",
 			afterImageTitle: "Commit",

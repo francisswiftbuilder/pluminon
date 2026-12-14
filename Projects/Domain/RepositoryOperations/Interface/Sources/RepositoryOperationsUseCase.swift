@@ -16,7 +16,7 @@ public protocol RepositoryOperationsUseCase: RepositoryMerging {
 	) async throws -> RepositorySnapshot
 	func perform(
 		_ action: RepositoryOperationAction,
-		for operation: RepositoryOperationKind,
+		for operation: RepositoryOperation,
 		at repositoryURL: URL
 	) async throws -> RepositorySnapshot
 	func reset(

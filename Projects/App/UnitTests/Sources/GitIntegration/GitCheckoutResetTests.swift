@@ -230,6 +230,25 @@ struct GitCheckoutResetTests {
 		#expect(try String(contentsOf: file, encoding: .utf8) == "private setting\n")
 	}
 
+	@Test
+	func failedReferenceUpdateRestoresTheWorkingTreeAndIndex() async throws {
+		let context = try await makeContext()
+		let target = try await run(["rev-parse", "HEAD"], in: context)
+		let tracked = context.url.appending(path: "tracked.txt")
+		try Data("committed".utf8).write(to: tracked)
+		_ = try await run(["commit", "-am", "next"], in: context)
+		let expected = try await resetContext(in: context)
+		try Data("local".utf8).write(to: tracked)
+		try Data().write(to: context.url.appending(path: ".git/ORIG_HEAD.lock"))
+		await #expect(throws: GitRepositoryError.self) {
+			try await context.repository.operations.requestReset(
+				to: target, mode: .hard, expecting: expected, at: context.url)
+		}
+		#expect(try await run(["rev-parse", "HEAD"], in: context) == expected.headHash)
+		#expect(try await run(["show", ":tracked.txt"], in: context) == "committed")
+		#expect(try Data(contentsOf: tracked) == Data("local".utf8))
+	}
+
 	@Test(arguments: GitResetMode.allCases)
 	func resetModesPreserveTheirIndexAndWorkingTreeSemantics(mode: GitResetMode) async throws {
 		let context = try await makeContext()

@@ -71,7 +71,7 @@ struct ConflictOperationsUseCaseStub: RepositoryConflictsUseCase {
 
 	func perform(
 		_ action: RepositoryOperationAction,
-		for operation: RepositoryOperationKind,
+		for operation: RepositoryOperation,
 		at repositoryURL: URL
 	) async throws -> RepositorySnapshot {
 		fatalError()

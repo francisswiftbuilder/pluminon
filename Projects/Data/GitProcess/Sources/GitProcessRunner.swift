@@ -34,6 +34,31 @@ public actor GitProcessRunner: GitCommandRunning {
 				executableURLs: lfsExecutableURLs ?? GitLFSExecutableScope.installationURLs)
 	}
 
+	private actor Account {
+		private let name: String?
+		private var resolvedHelper: GitCredentialHelper?
+
+		init(name: String?) {
+			self.name = name
+		}
+
+		func resolve(using helper: GitCredentialHelper) throws -> GitCredentialHelper {
+			if let resolvedHelper { return resolvedHelper }
+			let resolved = try helper.selectingGitHubAccount(name)
+			resolvedHelper = resolved
+			return resolved
+		}
+	}
+
+	@TaskLocal private static var selectedAccount: Account?
+
+	public func withSelectedAccount<Value: Sendable>(
+		_ operation: @Sendable () async throws -> Value
+	) async throws -> Value {
+		let account = Self.selectedAccount ?? Account(name: accountSelection.account)
+		return try await Self.$selectedAccount.withValue(account, operation: operation)
+	}
+
 	public func run(
 		arguments: [String],
 		at repositoryURL: URL,
@@ -64,8 +89,7 @@ public actor GitProcessRunner: GitCommandRunning {
 		}
 		let operationID = UUID().uuidString
 		let canBrokerLFSDownloads = allowsLFSDownloads && lfsExecutableScope?.hasExecutable == true
-		let selectedGitHubAccount =
-			isNetworkOperation || canBrokerLFSDownloads ? accountSelection.account : nil
+		let account = Self.selectedAccount ?? Account(name: accountSelection.account)
 		let authenticationArguments: [String]
 		let usesNetworkEnvironment: Bool
 		if let homeURL = configuration.isolatedHomeDirectoryURL,
@@ -105,7 +129,7 @@ public actor GitProcessRunner: GitCommandRunning {
 		if usesNetworkEnvironment, let helperURL = configuration.askPassHelperURL {
 			broker = try GitCredentialBroker(
 				helperURL: helperURL, operationID: operationID,
-				helper: credentialHelper.selectingGitHubAccount(selectedGitHubAccount))
+				helper: await account.resolve(using: credentialHelper))
 		} else {
 			broker = nil
 		}
@@ -564,7 +588,8 @@ public actor GitProcessRunner: GitCommandRunning {
 				|| lowercasedMessage.contains("unable to auto-detect email")
 			{
 				return .commandFailed(
-					"Set your commit name and email in Pluminon Settings → Accounts, then retry.")
+					"Set your commit name and email in Pluminon Settings → General → Commit Identity, then retry."
+				)
 			}
 			if lowercasedMessage.contains("transport")
 				&& lowercasedMessage.contains("not allowed")

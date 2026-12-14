@@ -25,9 +25,18 @@ public struct ChangesActionBar: View {
 			.controlSize(.small)
 			.fixedSize()
 			Menu("More Staging Actions", systemImage: "ellipsis.circle") {
-				Button("Stage All Changes", action: viewModel.didRequestStageAllChanges)
+				if viewModel.isFiltering {
+					let staged = viewModel.includedCount - viewModel.hiddenIncludedCount
+					let unstaged = viewModel.filteredUnstagedChanges.count
+					Button("Stage Visible (\(unstaged))", action: viewModel.didRequestStageVisible)
+						.disabled(viewModel.isLoading || unstaged == 0)
+					Button("Unstage Visible (\(staged))", action: viewModel.didRequestUnstageVisible)
+						.disabled(viewModel.isLoading || staged == 0)
+					Divider()
+				}
+				Button(viewModel.stageAllTitle, action: viewModel.didRequestStageAllChanges)
 					.disabled(!viewModel.canStageAllChanges)
-				Button("Unstage All Changes", action: viewModel.didRequestUnstageAllChanges)
+				Button(viewModel.unstageAllTitle, action: viewModel.didRequestUnstageAllChanges)
 					.disabled(!viewModel.canUnstageAllChanges)
 			}
 			.labelStyle(.iconOnly)

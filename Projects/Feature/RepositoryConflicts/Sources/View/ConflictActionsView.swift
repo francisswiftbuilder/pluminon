@@ -13,11 +13,17 @@ public struct ConflictActionsView: View {
 	}
 
 	public var body: some View {
-		Button(viewModel.oursResolutionLabel, systemImage: "arrow.down.doc") {
+		Button(
+			viewModel.fileActionTitle(conflict, .ours) + "…", systemImage: "arrow.down.doc",
+			role: conflict.hasOurs ? nil : .destructive
+		) {
 			viewModel.didResolve(conflict, using: .ours)
 		}
 		.disabled(!viewModel.canResolveFile(conflict))
-		Button(viewModel.theirsResolutionLabel, systemImage: "arrow.down.doc.fill") {
+		Button(
+			viewModel.fileActionTitle(conflict, .theirs) + "…", systemImage: "arrow.down.doc.fill",
+			role: conflict.hasTheirs ? nil : .destructive
+		) {
 			viewModel.didResolve(conflict, using: .theirs)
 		}
 		.disabled(!viewModel.canResolveFile(conflict))

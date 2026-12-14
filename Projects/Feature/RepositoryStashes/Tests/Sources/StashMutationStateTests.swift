@@ -249,6 +249,7 @@ struct StashMutationStateTests {
 		#expect(model.pendingDrop == nil)
 		let urls = await backend.urls
 		#expect(urls == [originalURL])
+		#expect(model.mutationMessage?.contains("refs/pluminon/stash-recovery/A") == true)
 	}
 
 	@Test

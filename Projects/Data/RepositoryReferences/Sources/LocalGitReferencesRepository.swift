@@ -118,7 +118,7 @@ public struct LocalGitReferencesRepository: GitReferencesRepository, GitReferenc
 			try await commands.requestEnsureIdle(at: repositoryURL)
 			guard try await commands.requestWorkingTreeChanges(at: repositoryURL).isEmpty else {
 				throw GitRepositoryError.commandFailed(
-					"변경 사항을 먼저 commit하거나 stash한 뒤 commit을 checkout해 주세요."
+					"Commit or stash your changes before checking out this commit."
 				)
 			}
 			_ = try await runner.requestRun(
@@ -276,18 +276,21 @@ public struct LocalGitReferencesRepository: GitReferencesRepository, GitReferenc
 	}
 
 	public func requestDeleteTag(_ tag: GitTag, at repositoryURL: URL) async throws {
-		try await commands.requestValidateReference(tag.name, prefix: "refs/tags/", at: repositoryURL)
-		let reference = "refs/tags/\(tag.name)"
-		let existing = try await runner.requestRun(
-			arguments: ["for-each-ref", "--format=%(refname)", reference], at: repositoryURL)
-		if existing.standardOutput.split(whereSeparator: \.isNewline).contains(Substring(reference)) {
+		try await commands.requestMutation(at: repositoryURL) {
+			try await commands.requestValidateReference(tag.name, prefix: "refs/tags/", at: repositoryURL)
+			let reference = "refs/tags/\(tag.name)"
+			let existing = try await runner.requestRun(
+				arguments: ["for-each-ref", "--format=%(refname)", reference], at: repositoryURL)
+			if existing.standardOutput.split(whereSeparator: \.isNewline).contains(Substring(reference)) {
+				_ = try await runner.requestRun(
+					arguments: ["update-ref", "--no-deref", "-d", reference, tag.objectHash],
+					at: repositoryURL)
+				return
+			}
 			_ = try await runner.requestRun(
-				arguments: ["update-ref", "--no-deref", "-d", reference, tag.objectHash], at: repositoryURL)
-			return
+				arguments: ["update-ref", "--stdin"], at: repositoryURL,
+				standardInput: "option no-deref\nverify \(reference)\n")
 		}
-		_ = try await runner.requestRun(
-			arguments: ["update-ref", "--stdin"], at: repositoryURL,
-			standardInput: "option no-deref\nverify \(reference)\n")
 	}
 
 	public func requestValidateRemoteBranchDeletion(_ branch: GitRemoteBranch, at repositoryURL: URL)
@@ -335,6 +338,14 @@ public struct LocalGitReferencesRepository: GitReferencesRepository, GitReferenc
 	@discardableResult public func requestDeleteRemoteBranch(
 		_ branch: GitRemoteBranch, at repositoryURL: URL
 	) async throws -> GitBranchDeletionOutcome {
+		try await runner.withSelectedAccount {
+			try await deleteRemoteBranch(branch, at: repositoryURL)
+		}
+	}
+
+	private func deleteRemoteBranch(_ branch: GitRemoteBranch, at repositoryURL: URL) async throws
+		-> GitBranchDeletionOutcome
+	{
 		let result: (completed: [String], failed: [String], separateFetchServer: Bool)
 		do {
 			result = try await commands.requestMutation(at: repositoryURL) {

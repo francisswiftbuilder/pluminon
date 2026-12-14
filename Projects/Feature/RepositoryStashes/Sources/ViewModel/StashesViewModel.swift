@@ -302,6 +302,9 @@ public final class StashesViewModel {
 		let useCase = useCase
 		requestMutation {
 			try await useCase.popStash(stash, restoreIndex: restoreIndex, at: repositoryURL)
+		} didSucceed: { [weak self] in
+			self?.mutationMessage =
+				"Git kept a local recovery reference at refs/pluminon/stash-recovery/\(stash.hash)."
 		}
 	}
 
@@ -326,6 +329,9 @@ public final class StashesViewModel {
 		let useCase = useCase
 		requestMutation {
 			try await useCase.dropStash(confirmation.stash, at: confirmation.repositoryURL)
+		} didSucceed: { [weak self] in
+			self?.mutationMessage =
+				"Git kept a local recovery reference at refs/pluminon/stash-recovery/\(confirmation.stash.hash)."
 		}
 	}
 

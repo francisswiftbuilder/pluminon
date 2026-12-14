@@ -15,6 +15,7 @@ struct RepositoryPullToolbarControl: View {
 			Label("Pull", systemImage: "arrow.down")
 		}
 		.disabled(!viewModel.canPull)
-		.help("Pull Current Branch")
+		.help(viewModel.pullTitle)
+		.accessibilityLabel(viewModel.pullTitle)
 	}
 }

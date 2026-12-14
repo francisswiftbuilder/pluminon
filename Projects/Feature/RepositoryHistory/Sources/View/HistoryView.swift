@@ -72,6 +72,7 @@ public struct HistoryView: View {
 					)
 					.frame(maxWidth: .infinity)
 				}
+				.adaptiveInspector()
 			}
 		}
 		.navigationTitle(repositoryName)

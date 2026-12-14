@@ -15,19 +15,25 @@ public struct RepositorySyncPresentationHost<Content: View>: View {
 	public var body: some View {
 		content
 			.confirmationDialog(
-				viewModel.pendingConfirmation?.title ?? "Confirm Sync Operation",
-				isPresented: confirmationPresentation
+				viewModel.pendingConfirmation?.title ?? viewModel.forcePushConfirmationTitle,
+				isPresented: confirmationPresentation, titleVisibility: .visible
 			) {
 				if let confirmation = viewModel.pendingConfirmation {
-					Button(confirmation.actionTitle, role: .destructive) {
+					Button(
+						viewModel.forcePushDestination.map { "Force Push to \($0)" }
+							?? confirmation.actionTitle, role: .destructive
+					) {
 						viewModel.didConfirmPendingConfirmation()
 					}
+					.disabled(viewModel.forcePushDestination == nil)
 				}
 				Button("Cancel", role: .cancel) {
 					viewModel.didDismissPendingConfirmation()
 				}
 			} message: {
-				Text(viewModel.pendingConfirmation?.message ?? "")
+				Text(
+					[viewModel.forcePushSummary, viewModel.pendingConfirmation?.message ?? ""]
+						.filter { !$0.isEmpty }.joined(separator: "\n\n"))
 			}
 			.confirmationDialog(
 				pullDivergenceTitle,

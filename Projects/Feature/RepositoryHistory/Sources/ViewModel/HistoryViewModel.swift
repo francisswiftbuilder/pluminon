@@ -22,6 +22,7 @@ public final class HistoryViewModel {
 	var isLoadingCommitDiff = false
 	var isLoadingCommitImageDiff = false
 	public private(set) var hasWorkingTreeChanges = false
+	private var retainedCommitFile: CommitDiffFile?
 	private var displayedCommitDiffID: String?
 	private var requestedCommitDiffID: String?
 	private var activeCommitDiffRequestID: Int?
@@ -32,6 +33,7 @@ public final class HistoryViewModel {
 	private var commits: [GitCommit] = []
 	private var snapshotRevision = 0
 	@ObservationIgnored private var commitDiffTask: Task<Void, Never>?
+	@ObservationIgnored private var fileSelectionTask: Task<Void, Never>?
 	@ObservationIgnored private var commitImageDiffTask: Task<Void, Never>?
 	@ObservationIgnored private var layoutTask: Task<Void, Never>?
 	@ObservationIgnored private var searchTask: Task<Void, Never>?
@@ -66,6 +68,7 @@ public final class HistoryViewModel {
 	}
 
 	deinit {
+		fileSelectionTask?.cancel()
 		commitDiffTask?.cancel()
 		commitImageDiffTask?.cancel()
 		layoutTask?.cancel()
@@ -83,6 +86,8 @@ public final class HistoryViewModel {
 	}
 
 	func cancelTasks() {
+		if retainedCommitFile != nil { commitImageDiff = nil }
+		cancelFileSelection()
 		commitDiffTask?.cancel()
 		commitImageDiffTask?.cancel()
 		layoutTask?.cancel()
@@ -145,8 +150,24 @@ public final class HistoryViewModel {
 
 	func didSelectCommitFile(_ fileID: CommitDiffFile.ID?) {
 		guard selectedCommitFileID != fileID else { return }
+		if retainedCommitFile == nil {
+			retainedCommitFile = selectedCommitFile
+			commitImageDiffTask?.cancel()
+			activeCommitImageDiffRequestID = nil
+		}
 		selectedCommitFileID = fileID
-		didChangeSelectedCommitImageDiff()
+		fileSelectionTask?.cancel()
+		fileSelectionTask = Task { [weak self] in
+			do {
+				try await Task.sleep(for: .milliseconds(80))
+			} catch {
+				return
+			}
+			guard let self, !Task.isCancelled else { return }
+			fileSelectionTask = nil
+			retainedCommitFile = nil
+			didChangeSelectedCommitImageDiff()
+		}
 	}
 
 	func didChangeSearchText(_ searchText: String) {
@@ -247,6 +268,7 @@ public final class HistoryViewModel {
 				guard activeCommitDiffRequestID == requestID, selectedCommitID == commit.id else {
 					return
 				}
+				cancelFileSelection()
 				selectedCommitFiles = requestedFiles
 				preserveSelectedCommitFile()
 				displayedCommitDiffID = commit.id
@@ -262,11 +284,22 @@ public final class HistoryViewModel {
 		}
 	}
 
+	public var visibleSelectedCommit: GitCommit? {
+		guard displayedCommitGraphItems.contains(where: { $0.id == selectedCommitID }) else {
+			return nil
+		}
+		return selectedCommit
+	}
+
 	public var selectedCommit: GitCommit? {
 		commits.first { $0.id == selectedCommitID }
 	}
 
-	var selectedCommitFile: CommitDiffFile? {
+	var previewedCommitFile: CommitDiffFile? {
+		retainedCommitFile ?? selectedCommitFile
+	}
+
+	private var selectedCommitFile: CommitDiffFile? {
 		guard !selectedCommitFiles.isEmpty else { return nil }
 		return selectedCommitFiles.first { $0.id == selectedCommitFileID }
 			?? selectedCommitFiles.first
@@ -355,7 +388,14 @@ public final class HistoryViewModel {
 		requestedFocus = HistoryFocusRequest(commitID: commit.id, isAnimated: false)
 	}
 
+	private func cancelFileSelection() {
+		fileSelectionTask?.cancel()
+		fileSelectionTask = nil
+		retainedCommitFile = nil
+	}
+
 	private func clearDisplayedCommitDiff() {
+		cancelFileSelection()
 		if !selectedCommitFiles.isEmpty {
 			selectedCommitFiles = []
 		}

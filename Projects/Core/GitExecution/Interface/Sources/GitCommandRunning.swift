@@ -1,6 +1,10 @@
 import Foundation
 
 public protocol GitCommandRunning: Sendable {
+	func withSelectedAccount<Value: Sendable>(
+		_ operation: @Sendable () async throws -> Value
+	) async throws -> Value
+
 	func run(
 		arguments: [String],
 		at repositoryURL: URL,
@@ -16,6 +20,12 @@ public protocol GitCommandRunning: Sendable {
 }
 
 extension GitCommandRunning {
+	public func withSelectedAccount<Value: Sendable>(
+		_ operation: @Sendable () async throws -> Value
+	) async throws -> Value {
+		try await operation()
+	}
+
 	public func requestRun(
 		arguments: [String],
 		at repositoryURL: URL,

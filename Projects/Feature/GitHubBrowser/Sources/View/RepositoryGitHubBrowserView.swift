@@ -27,15 +27,21 @@ public struct RepositoryGitHubBrowserView: View {
 	}
 
 	private var selectedRepository: GitHubRepository? {
-		repositories.first { $0.id == selection }
+		guard !isEnteringURL else { return nil }
+		return filteredRepositories.first { $0.id == selection }
 	}
 
 	private var enteredRemoteURL: String? {
 		cloneRemoteURL(query)
 	}
 
+	private var isEnteringURL: Bool {
+		let input = query.trimmingCharacters(in: .whitespacesAndNewlines)
+		return enteredRemoteURL != nil || input.contains("://") || input.hasPrefix("git@")
+	}
+
 	private var cloneTarget: String? {
-		enteredRemoteURL ?? filteredRepositories.first { $0.id == selection }?.cloneURL.absoluteString
+		enteredRemoteURL ?? selectedRepository?.cloneURL.absoluteString
 	}
 
 	public init(
@@ -61,10 +67,20 @@ public struct RepositoryGitHubBrowserView: View {
 						.frame(
 							minWidth: min(195, geometry.size.width * 0.4), idealWidth: 255,
 							maxWidth: 360, maxHeight: .infinity)
-					RepositoryGitHubDetailView(
-						repository: selectedRepository, account: accountViewModel.account,
-						accountViewModel: accountViewModel
-					)
+					Group {
+						if let url = enteredRemoteURL {
+							ContentUnavailableView {
+								Label("Clone from URL", systemImage: "folder.badge.plus")
+							} description: {
+								Text(url).textSelection(.enabled)
+								Text("Choose Clone to select a local folder.")
+							}
+						} else {
+							RepositoryGitHubDetailView(
+								repository: selectedRepository, account: accountViewModel.account,
+								accountViewModel: accountViewModel)
+						}
+					}
 					.frame(
 						minWidth: min(270, geometry.size.width * 0.55),
 						maxWidth: .infinity, maxHeight: .infinity)
@@ -77,6 +93,9 @@ public struct RepositoryGitHubBrowserView: View {
 			.safeAreaInset(edge: .bottom, spacing: 0) {
 				footer
 			}
+		}
+		.onChange(of: query) {
+			if selectedRepository == nil { selection = nil }
 		}
 		.onChange(of: accountViewModel.repositoryAccessRevision) { selection = nil }
 		.task(id: accountViewModel.repositoryAccessRevision) {
@@ -122,14 +141,15 @@ public struct RepositoryGitHubBrowserView: View {
 	private var repositoryList: some View {
 		if let enteredRemoteURL {
 			ContentUnavailableView {
-				Label("Clone from URL", systemImage: "link")
+				Label("Repository URL", systemImage: "link")
 			} description: {
-				Text(enteredRemoteURL).lineLimit(2).truncationMode(.middle)
+				Text(URL(string: enteredRemoteURL)?.host ?? enteredRemoteURL).lineLimit(2).truncationMode(
+					.middle)
 			}
-		} else if query.contains("://") || query.hasPrefix("git@") {
+		} else if isEnteringURL {
 			ContentUnavailableView(
 				"Check Repository URL", systemImage: "link",
-				description: Text("Enter a complete HTTPS clone URL."))
+				description: Text("Enter an HTTPS URL or a supported GitHub SSH URL."))
 		} else if accountViewModel.account == nil {
 			ContentUnavailableView {
 				Label("Clone a Repository", systemImage: "arrow.down.to.line")

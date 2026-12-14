@@ -22,7 +22,8 @@ struct ChangesInspectorPane: View {
 			selectedCount: viewModel.selectedChangeIDs.count,
 			additionCount: diffViewModel.additionCount,
 			deletionCount: diffViewModel.deletionCount,
-			isLoading: diffViewModel.isLoading
+			isLoading: diffViewModel.isLoading,
+			selection: viewModel.selectedChangeIDs
 		)
 	}
 

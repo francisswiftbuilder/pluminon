@@ -12,7 +12,8 @@ public protocol GitSyncRepository: Sendable {
 		at repositoryURL: URL
 	) async throws
 	func requestPush(
-		_ target: GitPushTarget, expecting currentBranch: GitBranch?, at repositoryURL: URL)
+		_ target: GitPushTarget, expecting currentBranch: GitBranch?, remotes: [GitRemote]?,
+		at repositoryURL: URL)
 		async throws
 	func requestForcePush(
 		_ target: GitPushTarget, expecting branch: GitBranch, remotes: [GitRemote],

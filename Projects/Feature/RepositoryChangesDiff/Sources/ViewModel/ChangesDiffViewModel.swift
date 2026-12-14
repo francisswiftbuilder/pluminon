@@ -323,7 +323,7 @@ public final class ChangesDiffViewModel {
 				guard let self, !Task.isCancelled, self.activeMutationRequestID == requestID,
 					self.dependencies.repositoryURL() == expectedRepositoryURL
 				else { return }
-				actions.didApplyMutation(refreshedChanges, change, source)
+				await actions.didApplyMutation(refreshedChanges, change, source)
 			} catch is CancellationError {
 				return
 			} catch {
@@ -349,6 +349,43 @@ public final class ChangesDiffViewModel {
 		isApplyingAction = false
 	}
 
+	public func lineTotals(for selections: [ChangesDiffSelection]) async throws -> (
+		additions: Int, deletions: Int
+	) {
+		guard let url = dependencies.repositoryURL() else { throw CancellationError() }
+		let options = preferences.options
+		var additions = 0
+		var deletions = 0
+		for selection in selections {
+			try Task.checkCancellation()
+			guard dependencies.repositoryURL() == url else { throw CancellationError() }
+			if DiffImageFileSupport.isSupported(path: selection.identifier.changeID) { continue }
+			let text: String
+			switch selection {
+			case .workingTree(_, let change, let source):
+				text = try await dependencies.changesUseCase.loadDiff(
+					for: change, source: source, options: options, at: url)
+			case .amend(_, let change):
+				text = try await dependencies.changesUseCase.loadAmendDiff(
+					for: change, options: options, at: url)
+			}
+			let counts = try await Self.lineCounts(in: text)
+			additions += counts.additions
+			deletions += counts.deletions
+		}
+		try Task.checkCancellation()
+		return (additions, deletions)
+	}
+
+	@concurrent
+	private static func lineCounts(in text: String) async throws -> (additions: Int, deletions: Int) {
+		try DiffParser.parseSourceLinesCancellable(text).reduce(into: (additions: 0, deletions: 0)) {
+			counts, line in
+			if line.kind == .addition { counts.additions += 1 }
+			if line.kind == .deletion { counts.deletions += 1 }
+		}
+	}
+
 	private func updateDisplayedDiff(
 		_ requestedDiff: String,
 		for selection: ChangesDiffSelection,
@@ -356,19 +393,7 @@ public final class ChangesDiffViewModel {
 	) async throws {
 		guard activeLoadRequestID == requestID, self.selection == selection else { return }
 		if diff != requestedDiff {
-			let parsingTask = Task.detached(priority: .userInitiated) {
-				try DiffParser.parseSourceLinesCancellable(requestedDiff).reduce(
-					into: (additions: 0, deletions: 0)
-				) { counts, line in
-					if line.kind == .addition { counts.additions += 1 }
-					if line.kind == .deletion { counts.deletions += 1 }
-				}
-			}
-			let counts = try await withTaskCancellationHandler {
-				try await parsingTask.value
-			} onCancel: {
-				parsingTask.cancel()
-			}
+			let counts = try await Self.lineCounts(in: requestedDiff)
 			try Task.checkCancellation()
 			guard activeLoadRequestID == requestID, self.selection == selection else { return }
 			additionCount = counts.additions

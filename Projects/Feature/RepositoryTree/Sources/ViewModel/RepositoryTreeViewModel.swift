@@ -78,6 +78,22 @@ public final class RepositoryTreeViewModel {
 		}
 	}
 
+	func navigateHorizontally(forward: Bool) -> Bool {
+		guard let item = selectedTreeItem, let index = visibleTreeIndices[item.id] else { return false }
+		if item.node.isDirectory, expandedTreeNodeIDs.contains(item.id) != forward {
+			setTreeNode(item.id, isExpanded: forward)
+		} else if forward {
+			guard let child = item.node.children.first else { return false }
+			didSelectTreeNode(id: child.id)
+		} else {
+			guard item.depth > 0,
+				let parent = visibleTreeItems[..<index].last(where: { $0.depth == item.depth - 1 })
+			else { return false }
+			didSelectTreeNode(id: parent.id)
+		}
+		return true
+	}
+
 	func setTreeNode(_ nodeID: String, isExpanded: Bool) {
 		guard expandedTreeNodeIDs.contains(nodeID) != isExpanded else { return }
 		if isExpanded {

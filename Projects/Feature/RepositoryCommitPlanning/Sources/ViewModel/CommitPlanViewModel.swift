@@ -25,6 +25,7 @@ public final class CommitPlanViewModel {
 	private let didProduceSnapshot: @MainActor (RepositorySnapshot) -> Void
 	@ObservationIgnored private var task: Task<Void, Never>?
 	private var requestID: UUID?
+	private var commitReview: RepositorySnapshot.CommitReview?
 
 	public init(
 		dependencies: Dependencies,
@@ -54,9 +55,22 @@ public final class CommitPlanViewModel {
 	}
 
 	public func apply(_ snapshot: RepositorySnapshot) {
+		commitReview = snapshot.commitReview
 		canGenerate =
 			snapshot.changes.contains(where: \.isStaged)
 			&& snapshot.operationState.isIdle && !snapshot.operationState.isDetached
+		if !isCommitting { validatePlan() }
+	}
+
+	private func validatePlan() {
+		guard let input = plan?.input, let commitReview, !tasks.isEmpty else { return }
+		if !canGenerate || input.indexFingerprint != commitReview.indexFingerprint
+			|| input.headHash != commitReview.headHash
+			|| input.branchReference != commitReview.branchReference
+		{
+			needsRefresh = true
+			errorMessage = GitCommitPlanError.repositoryChanged.localizedDescription
+		}
 	}
 
 	func didPresent() {
@@ -85,6 +99,7 @@ public final class CommitPlanViewModel {
 				try Task.checkCancellation()
 				guard let self, requestID == id, dependencies.repositoryURL() == url else { return }
 				self.plan = plan
+				validatePlan()
 				selectedTaskID = plan.tasks.first?.id
 				selectedUnitID = nil
 			} catch {
