@@ -40,6 +40,13 @@ public struct LocalGitContentRepository: GitContentRepository, GitContentReposit
 		try await commands.requestBranches(at: repositoryURL)
 	}
 
+	public func requestReviewedState(at repositoryURL: URL) async throws
+		-> (state: RepositoryOperationState, review: RepositorySnapshot.CommitReview?)
+	{
+		let (state, review) = try await commands.worktree.requestReviewedState(at: repositoryURL)
+		return (state, review)
+	}
+
 	public func requestOperationState(at repositoryURL: URL) async throws -> RepositoryOperationState
 	{
 		try await commands.requestOperationState(at: repositoryURL)

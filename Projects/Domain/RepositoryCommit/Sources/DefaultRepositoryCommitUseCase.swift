@@ -15,24 +15,42 @@ public struct DefaultRepositoryCommitUseCase: RepositoryCommitUseCase {
 	}
 
 	public func commit(
-		subject: String, body: String, amending branch: GitBranch?, at repositoryURL: URL
+		subject: String, body: String, amending branch: GitBranch?,
+		review: RepositorySnapshot.CommitReview? = nil, at repositoryURL: URL
 	) async throws
-		-> RepositorySnapshot
+		-> RepositoryReferenceMutationResult
 	{
 		try await repository.requestCommit(
 			subject: subject,
 			body: body,
 			amending: branch,
+			review: review,
 			at: repositoryURL
 		)
-		return try await loadSnapshot(repositoryURL)
+		return await resultAfterCommit(at: repositoryURL)
 	}
 
-	public func amendWithoutEditingMessage(expecting branch: GitBranch, at repositoryURL: URL)
+	public func amendWithoutEditingMessage(
+		expecting branch: GitBranch, review: RepositorySnapshot.CommitReview? = nil,
+		at repositoryURL: URL
+	)
 		async throws
-		-> RepositorySnapshot
+		-> RepositoryReferenceMutationResult
 	{
-		try await repository.requestAmendWithoutEditingMessage(expecting: branch, at: repositoryURL)
-		return try await loadSnapshot(repositoryURL)
+		try await repository.requestAmendWithoutEditingMessage(
+			expecting: branch, review: review, at: repositoryURL)
+		return await resultAfterCommit(at: repositoryURL)
+	}
+
+	private func resultAfterCommit(at repositoryURL: URL) async -> RepositoryReferenceMutationResult {
+		do {
+			return RepositoryReferenceMutationResult(snapshot: try await loadSnapshot(repositoryURL))
+		} catch {
+			return RepositoryReferenceMutationResult(
+				snapshot: nil,
+				message:
+					"Commit succeeded, but the repository could not be refreshed. \(error.localizedDescription)"
+			)
+		}
 	}
 }

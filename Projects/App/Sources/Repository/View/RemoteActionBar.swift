@@ -6,18 +6,24 @@ struct RemoteActionBar: View {
 	let preferredRemoteName: String?
 
 	var body: some View {
-		HStack(spacing: 10) {
-
-			Button("Pull", systemImage: "arrow.down") {
-				syncViewModel.didRequestPull()
-			}
-			.disabled(preferredRemoteName == nil || !syncViewModel.canPull)
-
-			RepositoryPushMenu(
-				viewModel: syncViewModel,
-				preferredRemoteName: preferredRemoteName
-			)
-			.disabled(preferredRemoteName == nil)
+		ViewThatFits(in: .horizontal) {
+			HStack(spacing: 10) { controls }
+			VStack(alignment: .trailing, spacing: 6) { controls }
 		}
+	}
+
+	@ViewBuilder
+	private var controls: some View {
+		Button(syncViewModel.pullTitle, systemImage: "arrow.down") {
+			syncViewModel.didRequestPull()
+		}
+		.disabled(!syncViewModel.canPull)
+		.help(syncViewModel.pullTitle)
+
+		RepositoryPushMenu(
+			viewModel: syncViewModel,
+			preferredRemoteName: preferredRemoteName
+		)
+		.disabled(preferredRemoteName == nil)
 	}
 }

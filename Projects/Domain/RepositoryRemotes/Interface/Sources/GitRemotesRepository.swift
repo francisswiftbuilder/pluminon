@@ -1,4 +1,5 @@
 import Foundation
+import SharedRepositoryStateInterface
 
 public protocol GitRemotesRepository: Sendable {
 	func requestAddRemote(
@@ -7,13 +8,15 @@ public protocol GitRemotesRepository: Sendable {
 		pushURL: String?,
 		at repositoryURL: URL
 	) async throws
-	func requestRenameRemote(named name: String, to newName: String, at repositoryURL: URL)
+	func requestRenameRemote(
+		named name: String, to newName: String, expecting reviewed: GitRemote?, at repositoryURL: URL)
 		async throws
 	func requestUpdateRemote(
 		named name: String,
 		fetchURL: String,
 		pushURL: String?,
-		at repositoryURL: URL
+		expecting reviewed: GitRemote?, at repositoryURL: URL
 	) async throws
-	func requestDeleteRemote(named name: String, at repositoryURL: URL) async throws
+	func requestDeleteRemote(
+		named name: String, expecting reviewed: GitRemote?, at repositoryURL: URL) async throws
 }

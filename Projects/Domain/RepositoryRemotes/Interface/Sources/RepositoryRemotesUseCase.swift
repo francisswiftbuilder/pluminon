@@ -8,14 +8,17 @@ public protocol RepositoryRemotesUseCase: Sendable {
 		pushURL: String?,
 		at repositoryURL: URL
 	) async throws -> RepositorySnapshot
-	func renameRemote(named name: String, to newName: String, at repositoryURL: URL) async throws
+	func renameRemote(
+		named name: String, to newName: String, expecting reviewed: GitRemote?, at repositoryURL: URL
+	) async throws
 		-> RepositorySnapshot
 	func updateRemote(
 		named name: String,
 		fetchURL: String,
 		pushURL: String?,
-		at repositoryURL: URL
+		expecting reviewed: GitRemote?, at repositoryURL: URL
 	) async throws -> RepositorySnapshot
-	func deleteRemote(named name: String, at repositoryURL: URL) async throws
+	func deleteRemote(named name: String, expecting reviewed: GitRemote?, at repositoryURL: URL)
+		async throws
 		-> RepositorySnapshot
 }

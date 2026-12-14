@@ -23,6 +23,29 @@ struct GitCommitPlanningTests {
 	}
 
 	@Test
+	func laterInsertionIsCommittedAtItsOriginalPositionWithoutTheEarlierInsertion() async throws {
+		let context = try await makeContext()
+		let folder = context.url.appending(path: "nested")
+		try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+		let file = folder.appending(path: "file.txt")
+		try Data("one\ntwo\nthree\n".utf8).write(to: file)
+		try await run(["add", "."], in: context)
+		try await run(["commit", "-m", "initial"], in: context)
+		try await run(["config", "diff.noprefix", "true"], in: context)
+		try Data("first\none\ntwo\nsecond\nthree\n".utf8).write(to: file)
+		try await run(["add", "."], in: context)
+		let input = try await context.repository.commitPlanning.requestCommitPlanInput(at: context.url)
+		#expect(input.units.count == 2)
+		let unit = try #require(input.units.last)
+		try await context.repository.commitPlanning.requestCommitTask(
+			GitCommitTask(subject: "insert second", body: "", unitIDs: [unit.id]),
+			expecting: input, at: context.url)
+		let result = try await context.runner.requestRun(
+			arguments: ["show", "HEAD:nested/file.txt"], at: context.url)
+		#expect(result.standardOutput == "one\ntwo\nsecond\nthree\n")
+	}
+
+	@Test
 	func separateTasksInOneFilePreserveStagingAndUnstagedEdits() async throws {
 		let context = try await makeContext()
 		let file = context.url.appending(path: "file.txt")

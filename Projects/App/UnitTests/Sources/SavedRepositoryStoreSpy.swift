@@ -44,6 +44,7 @@ final class SavedRepositoryStoreSpy: SavedRepositoryStore {
 	}
 
 	func requestSelectRepository(id: UUID?) throws {
+		if let id, !repositories.contains(where: { $0.id == id }) { return }
 		if let selectionError { throw selectionError }
 		selectedRepositoryID = id
 		selectionRequestIDs.append(id)

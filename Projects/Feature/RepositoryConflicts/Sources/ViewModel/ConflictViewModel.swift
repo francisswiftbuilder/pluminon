@@ -11,6 +11,7 @@ public final class ConflictViewModel {
 
 	public typealias Dependencies = ConflictDependencies
 
+	private(set) var resolvedHunkCount = 0
 	private(set) var content: GitConflictContent?
 	private(set) var isLoadingContent = false
 	public private(set) var isLoading = false
@@ -94,6 +95,7 @@ public final class ConflictViewModel {
 		contentTask = nil
 		mutationTask = nil
 		selectedConflict = nil
+		resolvedHunkCount = 0
 		activeContentRequestID = nil
 		activeMutationRequestID = nil
 		content = nil
@@ -125,6 +127,8 @@ public final class ConflictViewModel {
 		contentTask?.cancel()
 		selectedConflict = conflict
 		if didChangeSelection {
+			resolvedHunkCount = 0
+			pendingConfirmation = nil
 			content = nil
 		}
 		activeContentRequestID = nil
@@ -170,14 +174,14 @@ public final class ConflictViewModel {
 	func didResolve(_ conflict: GitConflict, using resolution: GitConflictResolution) {
 		guard canResolveFile(conflict), let repositoryURL = dependencies.repositoryURL(), let content
 		else { return }
-		requestMutation {
-			try await self.dependencies.operationsUseCase.resolve(
-				conflict,
-				using: resolution,
-				expecting: content,
-				at: repositoryURL
-			)
-		}
+		pendingConfirmation = .replaceFile(
+			conflict, content, resolution,
+			fileActionTitle(conflict, resolution), repositoryURL)
+	}
+
+	func fileActionTitle(_ conflict: GitConflict, _ resolution: GitConflictResolution) -> String {
+		if resolution == .ours ? !conflict.hasOurs : !conflict.hasTheirs { return "Delete File" }
+		return resolution == .ours ? oursResolutionLabel : theirsResolutionLabel
 	}
 
 	func didResolve(
@@ -213,7 +217,8 @@ public final class ConflictViewModel {
 				guard !Task.isCancelled, activeMutationRequestID == requestID,
 					dependencies.repositoryURL() == repositoryURL
 				else { return }
-				if selectedConflict == conflict, content != refreshedContent {
+				if selectedConflict == conflict {
+					resolvedHunkCount += 1
 					content = refreshedContent
 				}
 				actions.didProduceSnapshot(snapshot)
@@ -306,6 +311,21 @@ public final class ConflictViewModel {
 	}
 
 	func didConfirmPendingConfirmation() {
+		if case .replaceFile(let conflict, let reviewed, let resolution, _, let url) =
+			pendingConfirmation
+		{
+			pendingConfirmation = nil
+			guard canResolveFile(conflict), content == reviewed, dependencies.repositoryURL() == url
+			else {
+				actions.didReceiveError("The conflict changed. Review the file before resolving it.")
+				return
+			}
+			requestMutation {
+				try await self.dependencies.operationsUseCase.resolve(
+					conflict, using: resolution, expecting: reviewed, at: url)
+			}
+			return
+		}
 		guard
 			case .markResolved(let conflict, let reviewedContent) = pendingConfirmation,
 			let repositoryURL = dependencies.repositoryURL(),

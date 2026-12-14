@@ -107,6 +107,7 @@ struct WorkspaceDetail: View {
 						repositoryName: viewModel.repositoryName,
 						currentBranchStatus: referencesViewModel.currentBranchStatus,
 						repositoryURL: viewModel.repositoryURL,
+						saveStash: { viewModel.navigation.selectSidebarItem(.section(.stashes)) },
 						onDiffOptionsChanged: viewModel.didChangeDiffOptions
 					)
 				case .history, .branches:
@@ -143,6 +144,18 @@ struct WorkspaceDetail: View {
 		}
 		.safeAreaInset(edge: .top, spacing: 0) {
 			VStack(spacing: 0) {
+				if let warning = commitViewModel.refreshWarning {
+					HStack {
+						Label(warning, systemImage: "exclamationmark.triangle")
+							.font(.callout)
+							.textSelection(.enabled)
+						Spacer()
+						Button("Retry Refresh", action: viewModel.didRequestRefresh)
+							.disabled(viewModel.isLoading)
+					}
+					.padding(10)
+					.background(.bar)
+				}
 				if selectedSection == .history || selectedSection == .branches,
 					!viewModel.historyWarnings.isEmpty
 				{

@@ -8,11 +8,11 @@ public enum SavedRepositoryStoreError: LocalizedError, Sendable {
 	public var errorDescription: String? {
 		switch self {
 		case .bookmarkCreationFailed:
-			return "저장소 접근 정보를 만들지 못했습니다."
+			return "Could not save access to this repository."
 		case .bookmarkResolutionFailed:
-			return "저장된 저장소 위치에 접근하지 못했습니다."
+			return "Could not access the saved repository. Open its folder again."
 		case .persistenceFailed:
-			return "저장소 목록을 저장하지 못했습니다."
+			return "Could not save the repository list."
 		}
 	}
 }

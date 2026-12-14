@@ -17,13 +17,14 @@ struct RepositoryTreeRow: View {
 					Image(systemName: "chevron.right")
 						.font(.system(size: 9, weight: .semibold))
 						.rotationEffect(.degrees(isExpanded ? 90 : 0))
-						.frame(width: 12, height: 18)
+						.frame(width: 24, height: 24)
+						.contentShape(.rect)
 				}
 				.buttonStyle(.plain)
-				.accessibilityLabel(isExpanded ? "Collapse \(item.node.name)" : "Expand \(item.node.name)")
+				.accessibilityHidden(true)
 			} else {
 				Color.clear
-					.frame(width: 12, height: 18)
+					.frame(width: 24, height: 24)
 					.accessibilityHidden(true)
 			}
 
@@ -56,6 +57,12 @@ struct RepositoryTreeRow: View {
 		.help(item.node.path)
 		.accessibilityElement(children: .combine)
 		.accessibilityLabel(accessibilityLabel)
+		.accessibilityValue(item.node.isDirectory ? (isExpanded ? "Expanded" : "Collapsed") : "")
+		.accessibilityActions {
+			if item.node.isDirectory {
+				Button(isExpanded ? "Collapse" : "Expand", action: toggleExpansion)
+			}
+		}
 	}
 
 	private var accessibilityLabel: String {
@@ -97,9 +104,9 @@ struct RepositoryTreeRow: View {
 	}
 
 	private func toggleExpansion() {
-		let animation: Animation =
+		let animation: Animation? =
 			reduceMotion
-			? .easeOut(duration: 0.12)
+			? nil
 			: .spring(response: 0.28, dampingFraction: 1)
 		withAnimation(animation) {
 			onToggleExpansion()

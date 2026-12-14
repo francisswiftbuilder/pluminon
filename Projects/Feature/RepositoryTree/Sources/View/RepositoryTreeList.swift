@@ -26,8 +26,8 @@ struct RepositoryTreeList: View {
 			}
 			.listStyle(.plain)
 			.focused($isTreeFocused)
-			.onKeyPress(.rightArrow) { setSelectedFolderExpanded(true) }
-			.onKeyPress(.leftArrow) { setSelectedFolderExpanded(false) }
+			.onKeyPress(.rightArrow) { navigate(forward: true) }
+			.onKeyPress(.leftArrow) { navigate(forward: false) }
 		}
 		.defaultFocus($isTreeFocused, true)
 		.safeAreaInset(edge: .top, spacing: 0) {
@@ -44,20 +44,10 @@ struct RepositoryTreeList: View {
 			set: { viewModel.didSelectTreeNode(id: $0) })
 	}
 
-	private func setSelectedFolderExpanded(_ isExpanded: Bool) -> KeyPress.Result {
-		guard
-			let selectedItem = viewModel.selectedTreeItem,
-			selectedItem.node.isDirectory,
-			viewModel.expandedTreeNodeIDs.contains(selectedItem.id) != isExpanded
-		else { return .ignored }
-
-		let animation: Animation =
-			reduceMotion
-			? .easeOut(duration: 0.12)
-			: .spring(response: 0.28, dampingFraction: 1)
-		withAnimation(animation) {
-			viewModel.setTreeNode(selectedItem.id, isExpanded: isExpanded)
+	private func navigate(forward: Bool) -> KeyPress.Result {
+		let handled = withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 1)) {
+			viewModel.navigateHorizontally(forward: forward)
 		}
-		return .handled
+		return handled ? .handled : .ignored
 	}
 }

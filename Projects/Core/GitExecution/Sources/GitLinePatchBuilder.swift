@@ -5,7 +5,8 @@ import SharedGitErrorInterface
 public enum GitLinePatchBuilder {
 	public static func makePatch(
 		from diff: String,
-		selection: GitDiffLineSelection
+		selection: GitDiffLineSelection,
+		action: GitDiffLineAction = .stage
 	) throws -> String {
 		let lines = diff.utf8.split(separator: 0x0A, omittingEmptySubsequences: false)
 			.map { String(decoding: $0, as: UTF8.self) }
@@ -23,10 +24,13 @@ public enum GitLinePatchBuilder {
 		var newLineNumber: Int?
 		var deletion: PatchLine?
 		var addition: PatchLine?
+		var deletionPosition: Int?
+		var blockStart: Int?
 
 		for index in lines.indices where index > newFileHeaderIndex {
 			let line = lines[index]
 			if let hunkStart = parseHunkStart(line) {
+				blockStart = nil
 				oldLineNumber = hunkStart.old
 				newLineNumber = hunkStart.new
 				continue
@@ -37,7 +41,9 @@ public enum GitLinePatchBuilder {
 			else { continue }
 
 			if line.hasPrefix("-") {
+				if blockStart == nil { blockStart = currentOldLineNumber }
 				if selection.oldLineNumber == currentOldLineNumber {
+					deletionPosition = currentNewLineNumber
 					deletion = PatchLine(
 						text: line,
 						oldLineNumber: currentOldLineNumber,
@@ -50,6 +56,11 @@ public enum GitLinePatchBuilder {
 			}
 
 			if line.hasPrefix("+") {
+				if let deletion, let blockStart, deletion.oldLineNumber >= blockStart,
+					currentNewLineNumber - deletion.newLineNumber < deletion.oldLineNumber - blockStart
+				{
+					deletionPosition = currentNewLineNumber + 1
+				}
 				if selection.newLineNumber == currentNewLineNumber {
 					addition = PatchLine(
 						text: line,
@@ -63,6 +74,7 @@ public enum GitLinePatchBuilder {
 			}
 
 			if line.hasPrefix(" ") {
+				blockStart = nil
 				oldLineNumber = currentOldLineNumber + 1
 				newLineNumber = currentNewLineNumber + 1
 			}
@@ -75,11 +87,13 @@ public enum GitLinePatchBuilder {
 			throw GitRepositoryError.invalidOutput
 		}
 
-		let oldStart = deletion?.oldLineNumber ?? addition?.oldLineNumber
-		let newStart = addition?.newLineNumber ?? deletion?.newLineNumber
-		guard let oldStart, let newStart else {
-			throw GitRepositoryError.invalidOutput
-		}
+		let position =
+			action == .stage
+			? (deletion?.oldLineNumber ?? addition?.oldLineNumber)
+			: (addition?.newLineNumber ?? deletionPosition)
+		guard let position else { throw GitRepositoryError.invalidOutput }
+		let oldStart = position - (deletion == nil ? 1 : 0)
+		let newStart = position - (addition == nil ? 1 : 0)
 
 		var patchLines = Array(lines[...newFileHeaderIndex])
 		patchLines.append(
@@ -113,7 +127,9 @@ public enum GitLinePatchBuilder {
 
 	private static func parseRangeStart(_ range: Substring, prefix: Character) -> Int? {
 		guard range.first == prefix else { return nil }
-		return Int(range.dropFirst().split(separator: ",", maxSplits: 1)[0])
+		let parts = range.dropFirst().split(separator: ",", maxSplits: 1)
+		guard let first = parts.first, let start = Int(first) else { return nil }
+		return parts.count == 2 && parts[1] == "0" ? start + 1 : start
 	}
 
 	private static func hasNoNewlineMarker(after index: Int, in lines: [String]) -> Bool {

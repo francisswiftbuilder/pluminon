@@ -1,12 +1,25 @@
+import CoreGitExecutionInterface
 import Foundation
 import SharedGitDiffInterface
 import SharedGitErrorInterface
 import SharedRepositoryStateInterface
 
+extension GitCommandResult {
+	public func validatedOutput() throws -> String {
+		guard standardOutputData.elementsEqual(standardOutput.utf8) else {
+			throw GitRepositoryError.commandFailed(
+				"Git returned non-UTF-8 content. Partial changes cannot be applied safely. Stage the whole file instead."
+			)
+		}
+		return standardOutput
+	}
+}
+
 extension GitRepositoryCommands {
 	public func diffOptionArguments(_ options: GitDiffOptions) -> [String] {
 		var arguments = [
-			"--no-ext-diff", "--no-textconv", "--unified=\(options.contextLineCount ?? 999_999)",
+			"--default-prefix", "--no-ext-diff", "--no-textconv",
+			"--unified=\(options.contextLineCount ?? 999_999)",
 		]
 		if options.ignoresWhitespace {
 			arguments.append("--ignore-all-space")
@@ -49,7 +62,7 @@ extension GitRepositoryCommands {
 			at: repositoryURL,
 			environment: ["GIT_OPTIONAL_LOCKS": "0"]
 		)
-		return GitOutputParser.parseWorkingTreeChanges(result.standardOutput).map { change in
+		return GitOutputParser.parseWorkingTreeChanges(try result.validatedOutput()).map { change in
 			guard
 				change.indexState == .deleted,
 				change.workingTreeState == .unchanged,

@@ -8,6 +8,8 @@ import Testing
 @Suite(.serialized)
 @MainActor
 struct NativeWindowTabCoordinatorTests {
+	private let minimumWindowSize = NSSize(width: 760, height: 520)
+
 	private struct CoordinatorProbe: View {
 		@Environment(\.windowTabCoordinator) private var coordinator
 		let didResolve: @MainActor ((any RepositoryWindowTabCoordinating)?) -> Void
@@ -210,6 +212,7 @@ struct NativeWindowTabCoordinatorTests {
 		let rootView = makeRootView(.constant(primary.id)).environment(
 			\.windowTabCoordinator, coordinator)
 		window.contentViewController = NSHostingController(rootView: rootView)
+		#expect(window.frame.width >= minimumWindowSize.width)
 		coordinator.register(window, repositoryID: primary.id)
 		window.makeKeyAndOrderFront(nil)
 		try await waitForLayout(in: try #require(window.contentView))
@@ -286,6 +289,7 @@ struct NativeWindowTabCoordinatorTests {
 		let hostingController = NSHostingController(rootView: repositoryRoot)
 		hostingController.sizingOptions = []
 		window.contentViewController = hostingController
+		#expect(window.frame.width >= minimumWindowSize.width)
 		coordinator.register(window, repositoryID: repository.id)
 		window.makeKeyAndOrderFront(nil)
 		let content = try #require(window.contentView)
@@ -295,7 +299,8 @@ struct NativeWindowTabCoordinatorTests {
 		let repositoryToolbarLabels = try #require(window.toolbar).items.map(\.label)
 			.filter { !$0.isEmpty }
 		let gitActionLabels = ["New Branch", "Refresh", "Fetch", "Pull", "Push"]
-		#expect(repositoryToolbarLabels.suffix(gitActionLabels.count).elementsEqual(gitActionLabels))
+		let inspectorLabel = try #require(repositoryToolbarLabels.last)
+		#expect(["Show Inspector", "Hide Inspector"].contains(inspectorLabel))
 
 		let controller = try #require(window.windowController as? RepositoryWindowController)
 		controller.newWindowForTab(nil)
@@ -316,8 +321,23 @@ struct NativeWindowTabCoordinatorTests {
 		#expect(browserSidebar.enclosingScrollView?.frame.width == repositorySidebarWidth)
 		let browserToolbarLabels = try #require(browser.toolbar).items.map(\.label)
 			.filter { !$0.isEmpty }
-		#expect(browserToolbarLabels == repositoryToolbarLabels)
+		#expect(browserToolbarLabels.suffix(gitActionLabels.count).elementsEqual(gitActionLabels))
+		#expect(browserToolbarLabels + [inspectorLabel] == repositoryToolbarLabels)
 		#expect(browserSidebar.selectedRow == 1)
+
+		browser.setContentSize(NSSize(width: 760, height: 520))
+		try await waitForLayout(in: browserContent)
+		#expect(browserContent.bounds.width == 760)
+		#expect(browserSidebar.isHiddenOrHasHiddenAncestor)
+		let narrowSearch = try #require(repositorySearchField(in: browserContent))
+		#expect(browser.contentLayoutRect.contains(narrowSearch.convert(narrowSearch.bounds, to: nil)))
+
+		browser.setContentSize(NSSize(width: 1_180, height: 520))
+		try await waitForLayout(in: browserContent)
+		#expect(browserContent.bounds.width == 1_180)
+		#expect(!browserSidebar.isHiddenOrHasHiddenAncestor)
+		#expect(browserSidebar.selectedRow == 1)
+		#expect(browserSidebar.enclosingScrollView?.frame.width == repositorySidebarWidth)
 		let searchField = try #require(repositorySearchField(in: browserContent))
 		let searchBounds = searchField.convert(searchField.bounds, to: nil)
 		let sidebarBounds = browserSidebar.convert(browserSidebar.bounds, to: nil)
@@ -431,6 +451,7 @@ struct NativeWindowTabCoordinatorTests {
 			rootView: NativeWindowTabConfigurator(repositoryID: initialID)
 				.environment(\.windowTabCoordinator, coordinator))
 		window.contentViewController = controller
+		#expect(window.frame.width >= minimumWindowSize.width)
 		defer {
 			coordinator.prepareForTermination()
 			window.close()
@@ -492,11 +513,12 @@ struct NativeWindowTabCoordinatorTests {
 
 	private func makeWindow() -> NSWindow {
 		let window = NSWindow(
-			contentRect: NSRect(x: 0, y: 0, width: 760, height: 520),
+			contentRect: NSRect(origin: .zero, size: minimumWindowSize),
 			styleMask: [.titled, .closable, .resizable],
 			backing: .buffered,
 			defer: false
 		)
+		window.minSize = minimumWindowSize
 		window.isReleasedWhenClosed = false
 		return window
 	}

@@ -9,6 +9,7 @@ public protocol GitOperationsRepository: Sendable {
 	func requestPerformOperationAction(
 		_ action: RepositoryOperationAction,
 		for operation: RepositoryOperationKind,
+		expecting reviewed: RepositoryOperation?,
 		at repositoryURL: URL
 	) async throws
 	func requestReset(

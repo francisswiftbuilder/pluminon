@@ -85,7 +85,8 @@ public struct DefaultRepositorySyncUseCase: RepositorySyncUseCase {
 			operationState: operationState,
 			selectedRemoteName: selectedRemoteName
 		)
-		try await repository.requestPush(target, expecting: currentBranch, at: repositoryURL)
+		try await repository.requestPush(
+			target, expecting: currentBranch, remotes: remotes, at: repositoryURL)
 		return try await loadSnapshotAfterPush(at: repositoryURL)
 	}
 
@@ -143,14 +144,14 @@ public struct DefaultRepositorySyncUseCase: RepositorySyncUseCase {
 			operationState: operationState
 		) {
 		case .unavailable:
-			throw GitRepositoryError.commandFailed("푸시할 브랜치 또는 리모트가 없습니다.")
+			throw GitRepositoryError.commandFailed("Choose a branch and a remote before pushing.")
 		case .upstream:
 			return .upstream(branchName: currentBranch?.name, remoteName: selectedRemoteName)
 		case .setUpstream(let remoteName, let branchName):
 			return .setUpstream(remoteName: remoteName, branchName: branchName)
 		case .chooseRemote(let remoteNames, let branchName):
 			guard let selectedRemoteName, remoteNames.contains(selectedRemoteName) else {
-				throw GitRepositoryError.commandFailed("푸시할 리모트를 선택해 주세요.")
+				throw GitRepositoryError.commandFailed("Choose a remote to push to.")
 			}
 			return .setUpstream(
 				remoteName: selectedRemoteName,

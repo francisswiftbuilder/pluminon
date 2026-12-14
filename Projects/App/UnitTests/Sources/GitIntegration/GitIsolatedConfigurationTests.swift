@@ -227,7 +227,7 @@ struct GitIsolatedConfigurationTests {
 				subject: "First commit", body: "", at: repositoryURL)
 			Issue.record("Expected missing identity guidance")
 		} catch GitRepositoryError.commandFailed(let message) {
-			#expect(message.contains("Settings → Accounts"))
+			#expect(message.contains("Settings → General → Commit Identity"))
 		}
 		let changes = try await repository.content.requestWorkingTreeChanges(at: repositoryURL)
 		#expect(changes.filter(\.isStaged).map(\.path) == ["README.md"])

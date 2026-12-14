@@ -6,6 +6,8 @@ import SwiftUI
 struct PluminonApp: App {
 	@NSApplicationDelegateAdaptor(PluminonAppDelegate.self) private var appDelegate
 
+	@State private var settingsTab = PluminonSettingsTab.general
+
 	init() {
 		NSWindow.allowsAutomaticWindowTabbing = true
 	}
@@ -15,6 +17,7 @@ struct PluminonApp: App {
 			$repositoryID in
 			AppDIContainer.shared.makeRepositoryRootView(repositoryID: $repositoryID)
 				.frame(minWidth: 760, minHeight: 520)
+				.environment(\.pluminonSettingsTab, $settingsTab)
 		}
 		.defaultSize(width: 1_280, height: 800)
 		.restorationBehavior(.disabled)
@@ -33,6 +36,7 @@ struct PluminonApp: App {
 
 		Settings {
 			PluminonSettingsView(accountViewModel: AppDIContainer.shared.accountViewModel)
+				.environment(\.pluminonSettingsTab, $settingsTab)
 		}
 		.windowResizability(.contentSize)
 	}

@@ -74,6 +74,40 @@ struct RepositoryObservationTests {
 	}
 
 	@Test
+	func historyPreviewsOnlyTheLastFileAfterRepeatedSelection() async throws {
+		let workspace = makeRepositoryWorkspace()
+		defer { workspace.onDisappear() }
+		let model = workspace.historyViewModel
+		let files = CommitDiffFileParser.parse(
+			["First", "Second", "Third"].map { name in
+				"""
+				diff --git a/\(name) b/\(name)
+				--- a/\(name)
+				+++ b/\(name)
+				@@ -1 +1 @@
+				-old
+				+\(name)
+				"""
+			}.joined(separator: "\n"))
+		try #require(files.count == 3)
+		model.selectedCommitFiles = files
+		model.selectedCommitFileID = files[0].id
+		for file in files.dropFirst() {
+			model.didSelectCommitFile(file.id)
+			#expect(model.selectedCommitFileID == file.id)
+			#expect(model.previewedCommitFile == files[0])
+		}
+		let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+		while model.previewedCommitFile != files[2], ContinuousClock.now < deadline {
+			try await Task.sleep(for: .milliseconds(10))
+		}
+		#expect(model.previewedCommitFile == files[2])
+		model.didSelectCommitFile(files[1].id)
+		model.reset()
+		#expect(model.previewedCommitFile == nil)
+	}
+
+	@Test
 	func stagingCommandsFollowTheSelectionAndVisibleSection() async {
 		let workspace = makeRepositoryWorkspace()
 		defer { workspace.onDisappear() }
@@ -108,6 +142,13 @@ struct RepositoryObservationTests {
 			name: "feature/observation", shortHash: "1234567", upstream: nil, isCurrent: false)
 		let workspace = makeRepositoryWorkspace()
 		workspace.referencesViewModel.apply(makeSnapshot(branches: [branch]))
+		workspace.historyViewModel.apply(
+			makeSnapshot(commits: [
+				.init(
+					hash: branch.hash, shortHash: branch.shortHash, parentHashes: [], author: "Pluminon",
+					date: .distantPast, references: [], subject: "Branch tip", body: "")
+			]))
+		workspace.viewModel.navigation.selectSidebarItem(.branch(id: branch.id))
 		workspace.referencesViewModel.selectedBranchID = nil
 		#expect(workspace.focusedActionsViewModel.focusedActions.renameSelectedBranch == nil)
 
@@ -128,6 +169,7 @@ struct RepositoryObservationTests {
 		let remote = GitRemote(name: "origin", fetchURL: nil, pushURL: nil)
 		let workspace = makeRepositoryWorkspace()
 		workspace.remotesViewModel.apply(makeSnapshot(remotes: [remote]))
+		workspace.viewModel.navigation.selectSidebarItem(.section(.remotes))
 		workspace.remotesViewModel.selectedRemoteID = nil
 		#expect(workspace.focusedActionsViewModel.focusedActions.editSelectedRemote == nil)
 
@@ -158,6 +200,7 @@ struct RepositoryObservationTests {
 			try await Task.sleep(for: .milliseconds(10))
 		}
 		try #require(workspace.historyViewModel.commitGraphItems.count == 1)
+		workspace.viewModel.navigation.selectSidebarItem(.section(.history))
 		workspace.historyViewModel.selectedCommitID = nil
 		#expect(workspace.focusedActionsViewModel.focusedActions.cherryPickSelectedCommit == nil)
 

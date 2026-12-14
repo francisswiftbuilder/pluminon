@@ -18,7 +18,7 @@ public struct RepositoryPushMenu: View {
 				Menu {
 					pushOptions
 				} label: {
-					Label("Push", systemImage: "arrow.up")
+					Label(preferredRemoteName == nil ? "Push" : pushTitle, systemImage: "arrow.up")
 				} primaryAction: {
 					viewModel.didRequestPush(remoteName: preferredRemoteName)
 				}
@@ -26,14 +26,16 @@ public struct RepositoryPushMenu: View {
 				Menu {
 					pushOptions
 				} label: {
-					Label("Push", systemImage: "arrow.up")
+					Label(preferredRemoteName == nil ? "Push" : pushTitle, systemImage: "arrow.up")
 				}
 			}
 		}
-		.accessibilityLabel("Push")
+		.accessibilityLabel(pushTitle)
 		.disabled(!viewModel.canStartManualOperation || !hasAvailableAction)
-		.help("Push Current Branch or Tags")
+		.help(pushTitle + " or push tags")
 	}
+
+	private var pushTitle: String { viewModel.pushTitle(remoteName: preferredRemoteName) }
 
 	private var pushOptions: some View {
 		Group {
@@ -67,14 +69,14 @@ public struct RepositoryPushMenu: View {
 
 	@ViewBuilder
 	private func branchPushControl(forceWithLease: Bool) -> some View {
-		let title = forceWithLease ? "Force Push with Lease…" : "Push Current Branch"
+		let title = forceWithLease ? "Force Push with Lease…" : pushTitle
 		let systemImage = forceWithLease ? "exclamationmark.triangle" : "arrow.up"
 
 		switch viewModel.pushAction {
 		case .chooseRemote(let remoteNames, _):
 			Menu(title, systemImage: systemImage) {
 				ForEach(remoteNames.filter(isAvailableRemote), id: \.self) { remoteName in
-					Button(remoteName, systemImage: "icloud.and.arrow.up") {
+					Button(viewModel.pushTitle(remoteName: remoteName), systemImage: "icloud.and.arrow.up") {
 						requestBranchPush(
 							remoteName: remoteName,
 							forceWithLease: forceWithLease

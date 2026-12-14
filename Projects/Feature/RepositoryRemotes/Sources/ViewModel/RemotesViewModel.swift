@@ -159,6 +159,7 @@ public final class RemotesViewModel {
 			let snapshot = try await referencesUseCase.renameRemote(
 				named: remote.name,
 				to: newName,
+				expecting: remote,
 				at: repositoryURL
 			)
 			return snapshot
@@ -180,6 +181,7 @@ public final class RemotesViewModel {
 				named: remote.name,
 				fetchURL: fetchURL,
 				pushURL: pushURL,
+				expecting: remote,
 				at: repositoryURL
 			)
 		} didSucceed: { [weak self] in
@@ -206,6 +208,7 @@ public final class RemotesViewModel {
 		requestMutation {
 			try await referencesUseCase.deleteRemote(
 				named: remote.name,
+				expecting: remote,
 				at: repositoryURL
 			)
 		}

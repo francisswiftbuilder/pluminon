@@ -1,4 +1,22 @@
 public struct RepositorySnapshot: Sendable {
+	public struct CommitReview: Equatable, Sendable {
+		public let branchReference: String?
+		public let headHash: String?
+		public let indexFingerprint: String
+		public let operation: RepositoryOperation?
+
+		public init(
+			branchReference: String?, headHash: String?, indexFingerprint: String,
+			operation: RepositoryOperation?
+		) {
+			self.branchReference = branchReference
+			self.headHash = headHash
+			self.indexFingerprint = indexFingerprint
+			self.operation = operation
+		}
+	}
+
+	public let commitReview: CommitReview?
 	public let changes: [WorkingTreeChange]
 	public let amendChanges: [GitAmendChange]
 	public let commits: [GitCommit]
@@ -22,7 +40,8 @@ public struct RepositorySnapshot: Sendable {
 		stashes: [GitStash],
 		fileTree: [RepositoryTreeNode],
 		historyWarning: String? = nil,
-		tagsWarning: String? = nil
+		tagsWarning: String? = nil,
+		commitReview: CommitReview? = nil
 	) {
 		self.changes = changes
 		self.amendChanges = amendChanges
@@ -35,5 +54,6 @@ public struct RepositorySnapshot: Sendable {
 		self.fileTree = fileTree
 		self.historyWarning = historyWarning
 		self.tagsWarning = tagsWarning
+		self.commitReview = commitReview
 	}
 }

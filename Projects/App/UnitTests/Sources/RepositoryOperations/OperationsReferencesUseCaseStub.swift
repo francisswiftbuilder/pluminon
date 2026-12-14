@@ -196,7 +196,7 @@ struct OperationsReferencesUseCaseStub: RepositoryReferencesUseCase, RepositoryR
 	func renameRemote(
 		named name: String,
 		to newName: String,
-		at repositoryURL: URL
+		expecting reviewed: GitRemote?, at repositoryURL: URL
 	) async throws -> RepositorySnapshot {
 		try await renameRemoteOperation(name, newName, repositoryURL)
 	}
@@ -205,12 +205,13 @@ struct OperationsReferencesUseCaseStub: RepositoryReferencesUseCase, RepositoryR
 		named name: String,
 		fetchURL: String,
 		pushURL: String?,
-		at repositoryURL: URL
+		expecting reviewed: GitRemote?, at repositoryURL: URL
 	) async throws -> RepositorySnapshot {
 		try await updateRemoteOperation(name, fetchURL, pushURL, repositoryURL)
 	}
 
-	func deleteRemote(named name: String, at repositoryURL: URL) async throws
+	func deleteRemote(named name: String, expecting reviewed: GitRemote?, at repositoryURL: URL)
+		async throws
 		-> RepositorySnapshot
 	{
 		fatalError()

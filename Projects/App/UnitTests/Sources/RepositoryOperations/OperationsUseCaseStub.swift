@@ -49,7 +49,7 @@ struct OperationsUseCaseStub: RepositoryOperationsUseCase {
 		fatalError()
 	}
 	func perform(
-		_ action: RepositoryOperationAction, for operation: RepositoryOperationKind,
+		_ action: RepositoryOperationAction, for operation: RepositoryOperation,
 		at repositoryURL: URL
 	) async throws -> RepositorySnapshot { fatalError() }
 }

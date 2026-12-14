@@ -1,5 +1,11 @@
 @MainActor
 public struct RepositoryFocusedActions {
+	var selectedCommitHash: String?
+	var saveStash: (() -> Void)?
+	var stageAllTitle = "Stage All Changes"
+	var unstageAllTitle = "Unstage All Changes"
+	var pullTitle = "Pull Current Branch"
+	var pushTitle = "Push Current Branch"
 	public let refresh: () -> Void
 	public let newBranch: (() -> Void)?
 	public let fetchAll: (() -> Void)?

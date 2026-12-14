@@ -19,7 +19,7 @@ public struct LocalGitSyncRepository: GitSyncRepository, GitSyncRepositoryFactor
 	}
 
 	public func requestFetch(remote name: String, at repositoryURL: URL) async throws {
-		try await requestFetch(remote: name, reference: nil, at: repositoryURL)
+		try await requestFetch(remote: name, at: repositoryURL, allowsUserInteraction: true)
 	}
 
 	private func requestFetch(
@@ -59,34 +59,36 @@ public struct LocalGitSyncRepository: GitSyncRepository, GitSyncRepositoryFactor
 	}
 
 	public func requestFetchAll(at repositoryURL: URL, allowsUserInteraction: Bool) async throws {
-		let remoteNames = try await requestRemoteNames(at: repositoryURL)
-		let configuration = try await runner.requestRun(
-			arguments: [
-				"config", "-z", "--type=bool", "--get-regexp",
-				"^remote\\..*\\.(skipfetchall|skipdefaultupdate)$",
-			],
-			at: repositoryURL, acceptedTerminationStatuses: [0, 1])
-		var skip: [String: Bool] = [:]
-		for record in configuration.standardOutput.split(separator: "\0") {
-			let fields = record.split(separator: "\n", maxSplits: 1)
-			if fields.count == 2, let dot = fields[0].lastIndex(of: ".") {
-				skip[String(fields[0].dropFirst("remote.".count)[..<dot])] = fields[1] == "true"
+		try await commands.requestMutation(at: repositoryURL) {
+			let remoteNames = try await requestRemoteNames(at: repositoryURL)
+			let configuration = try await runner.requestRun(
+				arguments: [
+					"config", "-z", "--type=bool", "--get-regexp",
+					"^remote\\..*\\.(skipfetchall|skipdefaultupdate)$",
+				],
+				at: repositoryURL, acceptedTerminationStatuses: [0, 1])
+			var skip: [String: Bool] = [:]
+			for record in configuration.standardOutput.split(separator: "\0") {
+				let fields = record.split(separator: "\n", maxSplits: 1)
+				if fields.count == 2, let dot = fields[0].lastIndex(of: ".") {
+					skip[String(fields[0].dropFirst("remote.".count)[..<dot])] = fields[1] == "true"
+				}
 			}
-		}
-		var failures: [String] = []
-		for name in remoteNames where skip[name] != true {
-			do {
-				try await requestFetch(
-					remote: name, reference: nil, at: repositoryURL,
-					allowsUserInteraction: allowsUserInteraction)
-			} catch is CancellationError {
-				throw CancellationError()
-			} catch {
-				failures.append("\(name) — \(error.localizedDescription)")
+			var failures: [String] = []
+			for name in remoteNames where skip[name] != true {
+				do {
+					try await requestFetch(
+						remote: name, reference: nil, at: repositoryURL,
+						allowsUserInteraction: allowsUserInteraction)
+				} catch is CancellationError {
+					throw CancellationError()
+				} catch {
+					failures.append("\(name) — \(error.localizedDescription)")
+				}
 			}
-		}
-		if !failures.isEmpty {
-			throw GitRepositoryError.commandFailed(failures.joined(separator: "\n\n"))
+			if !failures.isEmpty {
+				throw GitRepositoryError.commandFailed(failures.joined(separator: "\n\n"))
+			}
 		}
 	}
 
@@ -148,7 +150,7 @@ public struct LocalGitSyncRepository: GitSyncRepository, GitSyncRepositoryFactor
 					"branch.\(currentBranch.name).merge", at: repositoryURL)
 			else {
 				throw GitRepositoryError.commandFailed(
-					"현재 브랜치에 upstream이 없습니다. 먼저 upstream을 설정해 주세요."
+					"Set an upstream for the current branch before pulling."
 				)
 			}
 
@@ -211,7 +213,7 @@ public struct LocalGitSyncRepository: GitSyncRepository, GitSyncRepositoryFactor
 			try await commands.requestEnsureIdle(at: repositoryURL)
 			guard try await commands.requestWorkingTreeChanges(at: repositoryURL).isEmpty else {
 				throw GitRepositoryError.commandFailed(
-					"변경 사항을 먼저 commit하거나 stash한 뒤 pull을 계속해 주세요."
+					"Commit or stash your changes before continuing the pull."
 				)
 			}
 			guard
@@ -238,41 +240,38 @@ public struct LocalGitSyncRepository: GitSyncRepository, GitSyncRepositoryFactor
 	}
 
 	public func requestPush(
-		_ target: GitPushTarget, expecting currentBranch: GitBranch? = nil, at repositoryURL: URL
+		_ target: GitPushTarget, expecting currentBranch: GitBranch? = nil, remotes: [GitRemote]? = nil,
+		at repositoryURL: URL
 	) async throws {
-		try await commands.requestMutation(at: repositoryURL) {
-			try await commands.requestEnsureIdle(at: repositoryURL)
-			if let currentBranch {
-				try await commands.requestValidateCurrentBranch(currentBranch, at: repositoryURL)
-			}
-			let command = try await requestPushCommand(for: target, at: repositoryURL)
-			let requiresSSHTrustScope = try await requestRemoteUsesSSH(
-				named: command.remoteName, usesPushURL: true, at: repositoryURL)
-			_ = try await runner.requestRun(
-				arguments: command.arguments,
-				at: repositoryURL,
-				isNetworkOperation: true,
-				requiresSSHTrustScope: requiresSSHTrustScope
-			)
-		}
+		try await push(
+			target, expecting: currentBranch, remotes: remotes, force: false, at: repositoryURL)
 	}
 
 	public func requestForcePush(
 		_ target: GitPushTarget, expecting branch: GitBranch, remotes: [GitRemote],
 		at repositoryURL: URL
 	) async throws {
+		try await push(target, expecting: branch, remotes: remotes, force: true, at: repositoryURL)
+	}
+
+	private func push(
+		_ target: GitPushTarget, expecting reviewed: GitBranch?, remotes reviewedRemotes: [GitRemote]?,
+		force: Bool, at repositoryURL: URL
+	) async throws {
 		try await commands.requestMutation(at: repositoryURL) {
 			try await commands.requestEnsureIdle(at: repositoryURL)
 			guard
 				let current = try await commands.requestBranches(at: repositoryURL).first(
-					where: \.isCurrent),
-				current.name == branch.name, current.hash == branch.hash,
+					where: \.isCurrent)
+			else { throw GitRepositoryError.invalidOutput }
+			let branch = reviewed ?? current
+			guard current.name == branch.name, current.hash == branch.hash,
 				current.upstream == branch.upstream,
 				current.upstreamRemoteName == branch.upstreamRemoteName,
 				current.upstreamRemoteReference == branch.upstreamRemoteReference
 			else {
 				throw GitRepositoryError.commandFailed(
-					"The current branch, HEAD or upstream has changed. Review the branch before force pushing."
+					"The current branch, HEAD or upstream has changed. Review the branch before pushing."
 				)
 			}
 			let command = try await requestPushCommand(for: target, at: repositoryURL)
@@ -288,9 +287,17 @@ public struct LocalGitSyncRepository: GitSyncRepository, GitSyncRepositoryFactor
 						"The upstream changed. Review the destination again.")
 				}
 			}
-			if case .upstream(_, nil) = target, branch.pushRemoteName != command.remoteName {
+			if case .upstream(_, nil) = target,
+				(branch.pushRemoteName ?? branch.upstreamRemoteName) != command.remoteName
+			{
 				throw GitRepositoryError.commandFailed(
 					"The push remote changed. Review the destination again.")
+			}
+			let remotes: [GitRemote]
+			if let reviewedRemotes {
+				remotes = reviewedRemotes
+			} else {
+				remotes = try await commands.requestRemotes(at: repositoryURL)
 			}
 			guard let remote = remotes.first(where: { $0.name == command.remoteName }) else {
 				throw GitRepositoryError.commandFailed(
@@ -302,13 +309,13 @@ public struct LocalGitSyncRepository: GitSyncRepository, GitSyncRepositoryFactor
 				branch.upstreamRemoteName == command.remoteName
 				&& branch.upstreamRemoteReference == command.destinationReference
 			let expectedHash = (isConfiguredUpstream ? branch.customUpstreamHash : nil) ?? reviewedHash
-			if let expectedHash {
+			if force, let expectedHash {
 				try await requestValidateForcePushHistory(
 					expecting: expectedHash, from: command.sourceReference, at: repositoryURL)
 			}
 			try await requestPinnedPush(
 				remote: command.remoteName, urls: remote.effectivePushURLs,
-				lease: "\(command.destinationReference):\(expectedHash ?? "")",
+				lease: force ? "\(command.destinationReference):\(expectedHash ?? "")" : nil,
 				refspec: "\(branch.hash):\(command.destinationReference)", at: repositoryURL)
 			if case .setUpstream = target {
 				do {
@@ -339,53 +346,55 @@ public struct LocalGitSyncRepository: GitSyncRepository, GitSyncRepositoryFactor
 	@discardableResult public func requestPushTags(remote name: String, at repositoryURL: URL)
 		async throws -> String?
 	{
-		try await commands.requestEnsureIdle(at: repositoryURL)
-		let urls = try await commands.requestRemoteURLs(
-			named: name, usesPushURL: true, at: repositoryURL)
-		guard !urls.isEmpty, !urls.contains(where: GitRemoteURLValidator.containsEmbeddedCredential)
-		else {
-			throw GitRepositoryError.invalidRemoteURL
-		}
-		var completed: [String] = []
-		var rejected: [String] = []
-		for (index, url) in urls.enumerated() {
-			do {
-				let endpoint = commands.pinnedEndpoint(url)
-				let result = try await runner.requestRun(
-					arguments: ["push", "--porcelain", "--tags", "--", endpoint.name],
-					at: repositoryURL, environment: endpoint.environment,
-					acceptedTerminationStatuses: [0, 1, 128],
-					isNetworkOperation: true, requiresSSHTrustScope: GitRemoteURLValidator.isSSHRemote(url))
-				let report = GitPushReport(result)
-				if result.terminationStatus == 0 || !report.completed.isEmpty {
-					completed.append(
-						"\(url) — \(report.completed.isEmpty ? "Tags are up to date." : report.completed.joined(separator: ", "))"
-					)
-				}
-				if !report.rejected.isEmpty {
-					rejected.append("\(url) — \(report.rejected.joined(separator: ", "))")
-				}
-			} catch is CancellationError {
-				try Task.checkCancellation()
-				guard !completed.isEmpty else { throw CancellationError() }
-				rejected.append("\(url) — authentication cancelled.")
-				rejected.append(
-					contentsOf: urls.dropFirst(index + 1).map {
-						"\($0) — not attempted."
-					})
-				break
-			} catch {
-				rejected.append("\(url) — \(error.localizedDescription)")
+		try await commands.requestMutation(at: repositoryURL) {
+			try await commands.requestEnsureIdle(at: repositoryURL)
+			let urls = try await commands.requestRemoteURLs(
+				named: name, usesPushURL: true, at: repositoryURL)
+			guard !urls.isEmpty, !urls.contains(where: GitRemoteURLValidator.containsEmbeddedCredential)
+			else {
+				throw GitRepositoryError.invalidRemoteURL
 			}
+			var completed: [String] = []
+			var rejected: [String] = []
+			for (index, url) in urls.enumerated() {
+				do {
+					let endpoint = commands.pinnedEndpoint(url)
+					let result = try await runner.requestRun(
+						arguments: ["push", "--porcelain", "--tags", "--", endpoint.name],
+						at: repositoryURL, environment: endpoint.environment,
+						acceptedTerminationStatuses: [0, 1, 128],
+						isNetworkOperation: true, requiresSSHTrustScope: GitRemoteURLValidator.isSSHRemote(url))
+					let report = GitPushReport(result)
+					if result.terminationStatus == 0 || !report.completed.isEmpty {
+						completed.append(
+							"\(url) — \(report.completed.isEmpty ? "Tags are up to date." : report.completed.joined(separator: ", "))"
+						)
+					}
+					if !report.rejected.isEmpty {
+						rejected.append("\(url) — \(report.rejected.joined(separator: ", "))")
+					}
+				} catch is CancellationError {
+					try Task.checkCancellation()
+					guard !completed.isEmpty else { throw CancellationError() }
+					rejected.append("\(url) — authentication cancelled.")
+					rejected.append(
+						contentsOf: urls.dropFirst(index + 1).map {
+							"\($0) — not attempted."
+						})
+					break
+				} catch {
+					rejected.append("\(url) — \(error.localizedDescription)")
+				}
+			}
+			guard !rejected.isEmpty else { return nil }
+			let summary = (completed + rejected).joined(separator: "\n\n")
+			if completed.isEmpty { throw GitRepositoryError.commandFailed(summary) }
+			return summary
 		}
-		guard !rejected.isEmpty else { return nil }
-		let summary = (completed + rejected).joined(separator: "\n\n")
-		if completed.isEmpty { throw GitRepositoryError.commandFailed(summary) }
-		return summary
 	}
 
 	private func requestPinnedPush(
-		remote: String, urls: [String], lease: String, refspec: String,
+		remote: String, urls: [String], lease: String?, refspec: String,
 		trackingRefspecs: [String]? = nil, at repositoryURL: URL
 	) async throws {
 		let current = try await commands.requestRemoteURLs(
@@ -412,7 +421,9 @@ public struct LocalGitSyncRepository: GitSyncRepository, GitSyncRepositoryFactor
 			settings.append(("url.\(url).insteadOf", address))
 		}
 		_ = try await runner.requestRun(
-			arguments: ["push", "--force-with-lease=\(lease)", "--", alias, refspec],
+			arguments: ["push"] + (lease.map { ["--force-with-lease=\($0)"] } ?? []) + [
+				"--", alias, refspec,
+			],
 			at: repositoryURL, environment: commands.gitConfigurationEnvironment(settings),
 			isNetworkOperation: true,
 			requiresSSHTrustScope: urls.contains(where: GitRemoteURLValidator.isSSHRemote))
@@ -444,22 +455,9 @@ public struct LocalGitSyncRepository: GitSyncRepository, GitSyncRepositoryFactor
 		return result.standardOutput.split(whereSeparator: \.isNewline).map(String.init)
 	}
 
-	private func requestRemoteUsesSSH(
-		named name: String,
-		usesPushURL: Bool,
-		at repositoryURL: URL
-	) async throws -> Bool {
-		let remoteURLs = try await commands.requestRemoteURLs(
-			named: name, usesPushURL: usesPushURL, at: repositoryURL)
-		guard !remoteURLs.contains(where: GitRemoteURLValidator.containsEmbeddedCredential) else {
-			throw GitRepositoryError.invalidRemoteURL
-		}
-		return remoteURLs.contains(where: GitRemoteURLValidator.isSSHRemote)
-	}
-
 	private func requestPushCommand(for target: GitPushTarget, at repositoryURL: URL) async throws
 		-> (
-			arguments: [String], remoteName: String, sourceReference: String, destinationReference: String
+			remoteName: String, sourceReference: String, destinationReference: String
 		)
 	{
 		switch target {
@@ -476,7 +474,7 @@ public struct LocalGitSyncRepository: GitSyncRepository, GitSyncRepositoryFactor
 				upstreamReference.hasPrefix("refs/heads/")
 			else {
 				throw GitRepositoryError.commandFailed(
-					"현재 브랜치의 push 대상을 확인할 수 없습니다. 브랜치와 upstream 설정을 확인해 주세요.")
+					"Could not determine the push destination. Check the current branch and its upstream.")
 			}
 			let remoteName: String
 			if let selectedRemoteName {
@@ -491,9 +489,7 @@ public struct LocalGitSyncRepository: GitSyncRepository, GitSyncRepositoryFactor
 			}
 			let source = "refs/heads/\(branch.name)"
 			let destination = remoteName == upstreamRemote ? upstreamReference : source
-			return (
-				["push", "--", remoteName, "\(source):\(destination)"], remoteName, source, destination
-			)
+			return (remoteName, source, destination)
 		case .setUpstream(let remoteName, let branchName):
 			guard
 				try await worktree.requestHeadBranchReference(at: repositoryURL)
@@ -503,10 +499,7 @@ public struct LocalGitSyncRepository: GitSyncRepository, GitSyncRepositoryFactor
 					"The current branch changed. Review it before pushing.")
 			}
 			let reference = "refs/heads/\(branchName)"
-			return (
-				["push", "--set-upstream", "--", remoteName, "\(reference):\(reference)"],
-				remoteName, reference, reference
-			)
+			return (remoteName, reference, reference)
 		}
 	}
 
@@ -539,9 +532,11 @@ public struct LocalGitSyncRepository: GitSyncRepository, GitSyncRepositoryFactor
 	public func requestFetch(
 		remote name: String, at repositoryURL: URL, allowsUserInteraction: Bool
 	) async throws {
-		try await requestFetch(
-			remote: name, reference: nil, at: repositoryURL,
-			allowsUserInteraction: allowsUserInteraction)
+		try await commands.requestMutation(at: repositoryURL) {
+			try await requestFetch(
+				remote: name, reference: nil, at: repositoryURL,
+				allowsUserInteraction: allowsUserInteraction)
+		}
 	}
 }
 

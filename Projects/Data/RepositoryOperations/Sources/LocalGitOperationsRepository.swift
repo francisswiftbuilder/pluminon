@@ -96,11 +96,13 @@ public struct LocalGitOperationsRepository: GitOperationsRepository, GitOperatio
 	public func requestPerformOperationAction(
 		_ action: RepositoryOperationAction,
 		for operation: RepositoryOperationKind,
+		expecting reviewed: RepositoryOperation? = nil,
 		at repositoryURL: URL
 	) async throws {
 		try await commands.requestMutation(at: repositoryURL) {
 			let before = try await commands.requestOperationState(at: repositoryURL)
-			guard before.operation?.kind == operation else {
+			guard before.operation?.kind == operation, reviewed == nil || reviewed == before.operation
+			else {
 				throw GitRepositoryError.commandFailed("The Git operation changed. Refresh and try again.")
 			}
 			let command: String
@@ -130,6 +132,11 @@ public struct LocalGitOperationsRepository: GitOperationsRepository, GitOperatio
 			}
 			try await untrackedFileProtection.checkOperationAction(
 				action, for: operation, at: repositoryURL)
+			guard
+				try await commands.requestOperationState(at: repositoryURL).operation == before.operation
+			else {
+				throw GitRepositoryError.commandFailed("The Git operation changed. Review it again.")
+			}
 			do {
 				_ = try await runner.requestRun(
 					arguments: [command, option],
@@ -258,10 +265,16 @@ public struct LocalGitOperationsRepository: GitOperationsRepository, GitOperatio
 			do {
 				try index.installIndex()
 			} catch {
-				_ = try? await Task {
-					try await runner.requestRun(
-						arguments: ["update-ref", reference, context.headHash, target], at: root)
-				}.value
+				do {
+					_ = try await Task {
+						try await runner.requestRun(
+							arguments: ["update-ref", reference, context.headHash, target], at: root)
+					}.value
+				} catch {
+					throw GitRepositoryError.commandFailed(
+						"Reset failed to install the index and restore \(reference) to \(context.headHash). \(error.localizedDescription)"
+					)
+				}
 				throw error
 			}
 		} catch {

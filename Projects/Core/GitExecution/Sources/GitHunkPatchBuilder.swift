@@ -5,7 +5,8 @@ import SharedGitErrorInterface
 public enum GitHunkPatchBuilder {
 	public static func makePatch(
 		from diff: String,
-		selection: GitDiffHunkSelection
+		selection: GitDiffHunkSelection,
+		action: GitDiffHunkAction? = nil
 	) throws -> String {
 		let lines = diff.utf8.split(separator: 0x0A, omittingEmptySubsequences: false)
 			.map { String(decoding: $0, as: UTF8.self) }
@@ -32,8 +33,36 @@ public enum GitHunkPatchBuilder {
 			? lines[nextSearchIndex...].firstIndex(where: { $0.hasPrefix("@@ ") }) ?? lines.endIndex
 			: lines.endIndex
 		var patchLines = Array(lines[...newFileHeaderIndex])
-		patchLines.append(contentsOf: lines[hunkStartIndex..<nextHunkIndex])
+		let body = lines[nextSearchIndex..<nextHunkIndex]
+		if let action {
+			var offset = 0
+			let header = try rebasedHeader(
+				lines[hunkStartIndex], selection: selection, body: body,
+				reversed: action != .stage, offset: &offset)
+			patchLines.append(header)
+		} else {
+			patchLines.append(lines[hunkStartIndex])
+		}
+		patchLines.append(contentsOf: body.last == "" ? body.dropLast() : body)
 		return patchLines.joined(separator: "\n") + "\n"
+	}
+
+	static func rebasedHeader(
+		_ header: String, selection: GitDiffHunkSelection, body: ArraySlice<String>, reversed: Bool,
+		offset: inout Int
+	) throws -> String {
+		let parts = header.split(separator: " ", maxSplits: 3)
+		guard parts.count == 4 else { throw GitRepositoryError.invalidOutput }
+		let oldCount = body.count { $0.hasPrefix("-") || $0.hasPrefix(" ") }
+		let newCount = body.count { $0.hasPrefix("+") || $0.hasPrefix(" ") }
+		let oldBase = selection.oldStartLine - (oldCount == 0 ? 0 : 1)
+		let newBase = selection.newStartLine - (newCount == 0 ? 0 : 1)
+		let oldStart = reversed ? newBase + (oldCount == 0 ? 0 : 1) : selection.oldStartLine
+		let newStart = reversed ? selection.newStartLine : oldBase + offset + (newCount == 0 ? 0 : 1)
+		offset += newCount - oldCount
+		let oldRange = oldCount == 1 ? "-\(oldStart)" : "-\(oldStart),\(oldCount)"
+		let newRange = "+\(newStart),\(newCount)"
+		return "@@ \(oldRange) \(newRange) \(parts[3])"
 	}
 
 	private static func parseHunkStart(_ line: String) -> (old: Int, new: Int)? {
@@ -48,6 +77,6 @@ public enum GitHunkPatchBuilder {
 
 	private static func parseRangeStart(_ range: Substring, prefix: Character) -> Int? {
 		guard range.first == prefix else { return nil }
-		return Int(range.dropFirst().split(separator: ",", maxSplits: 1)[0])
+		return range.dropFirst().split(separator: ",", maxSplits: 1).first.flatMap { Int($0) }
 	}
 }

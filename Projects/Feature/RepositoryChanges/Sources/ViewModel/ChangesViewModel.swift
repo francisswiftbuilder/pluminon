@@ -15,7 +15,13 @@ public final class ChangesViewModel {
 	public typealias Dependencies = ChangesDependencies
 
 	public var selectedChangeIDs: Set<WorkspaceChangeSelection> = []
-	var filterText = ""
+	public private(set) var diffRevision = 0
+	var filterText = "" {
+		didSet {
+			guard filterText != oldValue else { return }
+			preserveSelection()
+		}
+	}
 	private(set) var isAmendingCommit = false
 	private var snapshotState = ChangesSnapshotState.empty
 	public private(set) var isLoading = false
@@ -87,6 +93,24 @@ public final class ChangesViewModel {
 		stageableChanges.filter { selectedChangeIDs.contains(.unstaged($0.id)) }
 	}
 
+	public var selectedDiffItems: [ChangesDiffSelection] {
+		var items: [ChangesDiffSelection] = []
+		for change in selectedStagedChanges {
+			items.append(.workingTree(.staged(change.id), change, .staged))
+		}
+		for change in selectedUnstagedChanges {
+			items.append(.workingTree(.unstaged(change.id), change, .unstaged))
+		}
+		for change in selectedAmendChanges {
+			items.append(.amend(.amend(change.id), change))
+		}
+		return items
+	}
+
+	public var selectedFilePaths: [String] {
+		Set(selectedChangeIDs.map(\.changeID)).sorted()
+	}
+
 	var selectedChanges: [WorkingTreeChange] {
 		let identifiers = Set(selectedChangeIDs.map(\.changeID))
 		return changes.filter { identifiers.contains($0.id) }
@@ -111,6 +135,46 @@ public final class ChangesViewModel {
 
 	public var canUnstageAllChanges: Bool {
 		!isLoading && (isAmendingCommit ? !amendChanges.isEmpty : !unstageableChanges.isEmpty)
+	}
+
+	public var stageAllTitle: String { "Stage All Changes (\(stageableChanges.count))" }
+	public var unstageAllTitle: String { "Unstage All Changes (\(includedCount))" }
+	public var includedCount: Int { isAmendingCommit ? amendChanges.count : unstageableChanges.count }
+	public var hiddenIncludedCount: Int {
+		guard isFiltering else { return 0 }
+		return includedCount
+			- (isAmendingCommit ? filteredAmendChanges.count : filteredStagedChanges.count)
+	}
+
+	var isFiltering: Bool { !filterText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+	var listedPaths: Set<String> {
+		var paths = Set(displayedWorkingTreeChanges.map(\.path))
+		paths.formUnion(conflicts.map(\.path))
+		if isAmendingCommit { paths.formUnion(amendChanges.map(\.path)) }
+		return paths
+	}
+
+	var matchingCount: Int { listedPaths.filter { matchesFilter(path: $0) }.count }
+
+	func didRequestStageVisible() {
+		guard !isLoading, !filteredUnstagedChanges.isEmpty else { return }
+		didRequestStage(filteredUnstagedChanges)
+	}
+
+	func didRequestUnstageVisible() {
+		guard !isLoading else { return }
+		if isAmendingCommit {
+			guard !filteredAmendChanges.isEmpty else { return }
+			didRequestUnstageFromAmend(filteredAmendChanges)
+		} else if !filteredStagedChanges.isEmpty {
+			didRequestUnstage(filteredStagedChanges)
+		}
+	}
+
+	public func focusConflict(_ conflict: GitConflict) async {
+		if !matchesFilter(path: conflict.path) { filterText = "" }
+		await didSelectChanges([.conflict(conflict.path)])
 	}
 
 	private var stageableChanges: [WorkingTreeChange] {
@@ -221,6 +285,7 @@ public final class ChangesViewModel {
 		)
 		let didChangeState = snapshotState != nextState
 		guard didChangeState || revalidatesSelectedDiff else { return }
+		diffRevision += 1
 		if didChangeState {
 			snapshotState = nextState
 		}
@@ -229,12 +294,12 @@ public final class ChangesViewModel {
 
 	public func reset() {
 		cancelTasks()
-		filterText = ""
 		pendingConfirmation = nil
 		didSelectConflict(nil)
 		selectedChangeIDs = []
 		snapshotState = .empty
 		isAmendingCommit = false
+		filterText = ""
 		didSelectDiff(nil, false)
 	}
 
@@ -247,7 +312,9 @@ public final class ChangesViewModel {
 
 	public func didSelectChanges(_ selections: Set<WorkspaceChangeSelection>) async {
 		await Task.yield()
-		guard !Task.isCancelled, selectedChangeIDs != selections else { return }
+		guard !Task.isCancelled, selectedChangeIDs != selections,
+			selections.allSatisfy({ matchesFilter(path: $0.changeID) })
+		else { return }
 		selectedChangeIDs = selections
 		didChangeSelectedChanges()
 	}
@@ -497,10 +564,11 @@ public final class ChangesViewModel {
 			refreshedRelatedChanges,
 			replacing: originalChange
 		)
-		let availableSelections = availableWorkingTreeSelections(in: refreshedChanges)
+		let visibleChanges = refreshedChanges.filter { matchesFilter(path: $0.path) }
+		let availableSelections = availableWorkingTreeSelections(in: visibleChanges)
 		var refreshedSelection = selectedChangeIDs.intersection(availableSelections)
 		if refreshedSelection.isEmpty,
-			let fallbackChange = refreshedChanges.first(where: {
+			let fallbackChange = visibleChanges.first(where: {
 				source == .staged ? $0.isStaged : $0.hasWorkingTreeChange
 			})
 		{
@@ -515,6 +583,7 @@ public final class ChangesViewModel {
 			amendChanges: amendChanges,
 			conflicts: conflicts
 		)
+		diffRevision += 1
 		selectedChangeIDs = refreshedSelection
 		didChangeSelectedChanges(forceReload: true)
 	}
@@ -541,26 +610,29 @@ public final class ChangesViewModel {
 	}
 
 	private func preserveSelection(forceReload: Bool = false) {
-		var availableSelections = availableWorkingTreeSelections(in: displayedWorkingTreeChanges)
-		availableSelections.formUnion(conflicts.map { WorkspaceChangeSelection.conflict($0.path) })
+		let visibleChanges = filteredWorkingTreeChanges
+		var availableSelections = availableWorkingTreeSelections(in: visibleChanges)
+		availableSelections.formUnion(
+			filteredConflicts.map { WorkspaceChangeSelection.conflict($0.path) })
 		if isAmendingCommit {
-			availableSelections.formUnion(amendChanges.map { WorkspaceChangeSelection.amend($0.id) })
+			availableSelections.formUnion(
+				filteredAmendChanges.map { WorkspaceChangeSelection.amend($0.id) })
 		}
 		var selection = selectedChangeIDs.intersection(availableSelections)
-		if selection.isEmpty, let firstConflict = conflicts.first {
+		if selection.isEmpty, let firstConflict = filteredConflicts.first {
 			selection = [.conflict(firstConflict.path)]
 		} else if selection.isEmpty,
 			!isAmendingCommit,
-			let firstStagedChange = displayedWorkingTreeChanges.first(where: \.isStaged)
+			let firstStagedChange = visibleChanges.first(where: \.isStaged)
 		{
 			selection = [.staged(firstStagedChange.id)]
 		} else if selection.isEmpty,
-			let firstUnstagedChange = displayedWorkingTreeChanges.first(where: \.hasWorkingTreeChange)
+			let firstUnstagedChange = visibleChanges.first(where: \.hasWorkingTreeChange)
 		{
 			selection = [.unstaged(firstUnstagedChange.id)]
 		} else if selection.isEmpty,
 			isAmendingCommit,
-			let firstChangeID = amendChanges.first?.id
+			let firstChangeID = filteredAmendChanges.first?.id
 		{
 			selection = [.amend(firstChangeID)]
 		}

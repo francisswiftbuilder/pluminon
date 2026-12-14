@@ -11,6 +11,8 @@ struct RepositoryTabsView: View {
 	let windowViewModel: RepositoryWindowViewModel
 	@Binding var repositoryID: RepositoryTab.ID?
 	@State private var browserSource: RepositoryWelcomeSource? = .remote
+	@State private var columnVisibility: NavigationSplitViewVisibility = .automatic
+	@State private var restoreSidebar = false
 	@State private var savedRepositoryAlert: String?
 
 	var body: some View {
@@ -18,7 +20,7 @@ struct RepositoryTabsView: View {
 		let title = repositoryTab?.repository.name ?? "New Tab"
 		let activityDescription = workspaceToolbar?.activityDescription
 
-		NavigationSplitView {
+		NavigationSplitView(columnVisibility: $columnVisibility) {
 			sidebar
 				.navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 300)
 		} detail: {
@@ -36,6 +38,17 @@ struct RepositoryTabsView: View {
 					onCloneRepository: windowViewModel.didPresentCloneDestinationImporter,
 					onCancel: viewModel.didRequestCancelAddingRepository
 				)
+			}
+		}
+		.onGeometryChange(for: Bool.self) { geometry in
+			geometry.size.width < 880
+		} action: { narrow in
+			if narrow, columnVisibility != .detailOnly {
+				restoreSidebar = true
+				columnVisibility = .detailOnly
+			} else if !narrow, restoreSidebar {
+				columnVisibility = .all
+				restoreSidebar = false
 			}
 		}
 		.navigationTitle(title)
@@ -123,6 +136,7 @@ struct RepositoryTabsView: View {
 		.accessibilityElement(children: .ignore)
 		.accessibilityLabel(Text(title))
 		.accessibilityValue(Text(status ?? ""))
+		.help(status.map { title + "\n" + $0 } ?? title)
 		.accessibilityAddTraits(.isHeader)
 	}
 

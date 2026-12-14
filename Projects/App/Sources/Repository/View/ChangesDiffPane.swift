@@ -44,9 +44,10 @@ struct ChangesDiffPane: View {
 					conflict: conflict
 				)
 			} else if viewModel.selectedChangeIDs.count > 1 {
-				EmptyStateView(
-					title: "\(viewModel.selectedChangeIDs.count) Changes Selected",
-					systemImage: "doc.on.doc")
+				SelectionSummary(viewModel: viewModel, diffViewModel: diffViewModel)
+					.id(viewModel.selectedChangeIDs)
+					.id(viewModel.diffRevision)
+					.id(preferences.options)
 			} else {
 				DiffView(
 					searchModel: searchState,
@@ -92,6 +93,69 @@ struct ChangesDiffPane: View {
 			}
 		} message: {
 			Text(diffViewModel.pendingConfirmation?.message ?? "")
+		}
+	}
+
+	private struct SelectionSummary: View {
+		let viewModel: ChangesViewModel
+		let diffViewModel: ChangesDiffViewModel
+		@State private var calculatesTotals = false
+		@State private var totals: (additions: Int, deletions: Int)?
+		@State private var calculationError: String?
+
+		var body: some View {
+			let paths = viewModel.selectedFilePaths
+			VStack(alignment: .leading, spacing: 10) {
+				Text(paths.count == 1 ? "1 file selected" : "\(paths.count) files selected").font(.headline)
+				if !viewModel.selectedDiffItems.isEmpty {
+					lineSummary
+				}
+				Divider()
+				ScrollView {
+					LazyVStack(alignment: .leading, spacing: 8) {
+						ForEach(paths, id: \.self) { path in
+							Text(path).font(.callout).textSelection(.enabled)
+						}
+					}
+					.frame(maxWidth: .infinity, alignment: .leading)
+				}
+			}
+			.padding(16)
+		}
+
+		@ViewBuilder
+		private var lineSummary: some View {
+			if let totals {
+				Text("Selected text changes · +\(totals.additions) −\(totals.deletions)")
+					.monospacedDigit()
+			} else if calculatesTotals {
+				HStack {
+					ProgressView().controlSize(.small)
+					Button("Cancel") { calculatesTotals = false }
+				}
+				.task {
+					do {
+						let result = try await diffViewModel.lineTotals(for: viewModel.selectedDiffItems)
+						try Task.checkCancellation()
+						totals = result
+					} catch is CancellationError {
+						if !Task.isCancelled { calculatesTotals = false }
+					} catch {
+						guard !Task.isCancelled else { return }
+						calculationError = error.localizedDescription
+						calculatesTotals = false
+					}
+				}
+			} else {
+				if let calculationError { Text(calculationError).font(.caption).textSelection(.enabled) }
+				Button("Count Selected Text Changes") {
+					calculationError = nil
+					calculatesTotals = true
+				}
+				.help(
+					"Count added and removed lines in the selected changes, excluding unresolved conflicts and images."
+				)
+			}
 		}
 	}
 

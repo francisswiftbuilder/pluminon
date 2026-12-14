@@ -14,6 +14,11 @@ public struct WorkingTreeChange: Identifiable, Hashable, Sendable {
 		hasWorkingTreeChange ? workingTreeState : indexState
 	}
 
+	public var stagedPaths: [String] {
+		if indexState == .renamed, let previousPath { return [path, previousPath] }
+		return [path]
+	}
+
 	public init(
 		path: String,
 		previousPath: String?,

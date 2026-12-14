@@ -24,23 +24,40 @@ public struct LocalGitChangesRepository: GitChangesRepository, GitChangesReposit
 	}
 
 	public func requestStage(path: String, at repositoryURL: URL) async throws {
+		try await requestStage(paths: [path], at: repositoryURL)
+	}
+
+	public func requestStage(paths: [String], at repositoryURL: URL) async throws {
+		guard !paths.isEmpty else { return }
 		try await commands.requestMutation(at: repositoryURL) {
-			_ = try await runner.requestRun(
-				arguments: ["--literal-pathspecs", "add", "--", path], at: repositoryURL)
+			try await updateIndex(["add"], paths: paths, at: repositoryURL)
 		}
 	}
 
 	public func requestUnstage(change: WorkingTreeChange, at repositoryURL: URL) async throws {
+		try await requestUnstage(changes: [change], at: repositoryURL)
+	}
+
+	public func requestUnstage(changes: [WorkingTreeChange], at repositoryURL: URL) async throws {
+		guard !changes.isEmpty else { return }
 		try await commands.requestMutation(at: repositoryURL) {
-			let paths = [change.path, change.previousPath].compactMap { $0 }
 			let hasHead = try await worktree.requestHeadHash(at: repositoryURL) != nil
 			let arguments =
 				hasHead
-				? ["--literal-pathspecs", "restore", "--staged", "--"]
-				: ["--literal-pathspecs", "rm", "--cached", "--force", "--ignore-unmatch", "--"]
-			_ = try await runner.requestRun(
-				arguments: arguments + paths, at: repositoryURL)
+				? ["restore", "--staged"]
+				: ["rm", "--cached", "--force", "--ignore-unmatch"]
+			try await updateIndex(arguments, paths: changes.flatMap(\.stagedPaths), at: repositoryURL)
 		}
+	}
+
+	private func updateIndex(_ arguments: [String], paths: [String], at repositoryURL: URL)
+		async throws
+	{
+		_ = try await runner.requestRun(
+			arguments: ["--literal-pathspecs"] + arguments + [
+				"--pathspec-from-file=-", "--pathspec-file-nul",
+			],
+			at: repositoryURL, standardInput: paths.joined(separator: "\0") + "\0")
 	}
 
 	public func requestDiscardContext(for changes: [WorkingTreeChange], at repositoryURL: URL)
@@ -174,19 +191,19 @@ public struct LocalGitChangesRepository: GitChangesRepository, GitChangesReposit
 		).sorted()
 	}
 
-	public func requestUnstageFromAmend(
-		change: GitAmendChange,
-		at repositoryURL: URL
-	) async throws {
+	public func requestUnstageFromAmend(change: GitAmendChange, at repositoryURL: URL) async throws {
+		try await requestUnstageFromAmend(changes: [change], at: repositoryURL)
+	}
+
+	public func requestUnstageFromAmend(changes: [GitAmendChange], at repositoryURL: URL) async throws
+	{
+		guard !changes.isEmpty else { return }
 		try await commands.requestMutation(at: repositoryURL) {
 			guard let base = try await commands.requestAmendBase(at: repositoryURL) else {
 				throw GitRepositoryError.invalidOutput
 			}
-			let paths = [change.path, change.previousPath].compactMap { $0 }
-			_ = try await runner.requestRun(
-				arguments: ["--literal-pathspecs", "reset", base, "--"] + paths,
-				at: repositoryURL
-			)
+			try await updateIndex(
+				["reset", base], paths: changes.flatMap(\.stagedPaths), at: repositoryURL)
 		}
 	}
 }

@@ -15,22 +15,29 @@ struct StashActionBar: View {
 				.textFieldStyle(.roundedBorder)
 				.onSubmit { viewModel.didRequestCreateStash() }
 			HStack(spacing: 12) {
-				Button("Apply Stash") { viewModel.didRequestApplyStash() }
-					.disabled(viewModel.selectedStash == nil || viewModel.isLoading)
-				Menu("Stash Options", systemImage: "ellipsis.circle") {
-					Button("Apply and Remove") { viewModel.didRequestPopStash() }
-					Button("Apply Without Staging") { viewModel.didRequestApplyStash(restoreIndex: false) }
-					Button("Apply and Remove Without Staging") {
-						viewModel.didRequestPopStash(restoreIndex: false)
+				if !viewModel.stashes.isEmpty {
+					Button("Apply Stash") { viewModel.didRequestApplyStash() }
+						.disabled(viewModel.selectedStash == nil || viewModel.isLoading)
+					Menu("Stash Options", systemImage: "ellipsis.circle") {
+						Button("Apply and Remove") { viewModel.didRequestPopStash() }
+						Button("Apply Without Staging") { viewModel.didRequestApplyStash(restoreIndex: false) }
+						Button("Apply and Remove Without Staging") {
+							viewModel.didRequestPopStash(restoreIndex: false)
+						}
+						Divider()
+						Button("Delete Stash…", role: .destructive, action: onDelete)
 					}
-					Divider()
-					Button("Delete Stash…", role: .destructive, action: onDelete)
+					.help(
+						"Removing a stash keeps a local recovery reference under refs/pluminon/stash-recovery/."
+					)
+					.labelStyle(.iconOnly)
+					.menuStyle(.borderlessButton)
+					.menuIndicator(.hidden)
+					.fixedSize()
+					.disabled(viewModel.selectedStash == nil || viewModel.isLoading)
+				} else if !viewModel.hasChanges {
+					Text("No changes to stash").font(.caption).foregroundStyle(.secondary)
 				}
-				.labelStyle(.iconOnly)
-				.menuStyle(.borderlessButton)
-				.menuIndicator(.hidden)
-				.fixedSize()
-				.disabled(viewModel.selectedStash == nil || viewModel.isLoading)
 				Spacer()
 				Toggle("Include Untracked", isOn: $viewModel.includeUntrackedInStash)
 					.toggleStyle(.checkbox)

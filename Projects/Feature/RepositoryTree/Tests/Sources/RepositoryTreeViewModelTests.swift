@@ -139,6 +139,25 @@ struct RepositoryTreeViewModelTests {
 		#expect(model.visibleTreeItems.map(\.id) == [directory.id, child.id])
 	}
 
+	@Test
+	func horizontalNavigationExpandsEntersReturnsAndCollapses() {
+		let model = RepositoryTreeViewModel(dependencies: .init(contentUseCase: Content()))
+		let child = file("Sources/Value.swift")
+		let parent = RepositoryTreeNode(name: "Sources", path: "Sources", children: [child])
+		model.apply(snapshot([parent]), repositoryURL: nil)
+		model.didSelectTreeNode(id: parent.id)
+		#expect(model.navigateHorizontally(forward: true))
+		#expect(model.expandedTreeNodeIDs.contains(parent.id))
+		#expect(model.navigateHorizontally(forward: true))
+		#expect(model.selectedTreeNodeID == child.id)
+		#expect(!model.navigateHorizontally(forward: true))
+		#expect(model.navigateHorizontally(forward: false))
+		#expect(model.selectedTreeNodeID == parent.id)
+		#expect(model.navigateHorizontally(forward: false))
+		#expect(model.expandedTreeNodeIDs.isEmpty)
+		#expect(!model.navigateHorizontally(forward: false))
+	}
+
 	private func file(_ path: String) -> RepositoryTreeNode {
 		.init(name: URL(fileURLWithPath: path).lastPathComponent, path: path, children: [])
 	}

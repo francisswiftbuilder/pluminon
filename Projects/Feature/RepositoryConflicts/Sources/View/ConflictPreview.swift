@@ -58,12 +58,6 @@ public struct ConflictPreview: View {
 
 				Spacer(minLength: 12)
 
-				if let hunkCount = viewModel.content?.hunks.count, hunkCount > 0 {
-					Text("\(hunkCount) conflicts")
-						.font(.caption.weight(.medium))
-						.foregroundStyle(.secondary)
-				}
-
 				Button("Mark Resolved") {
 					viewModel.didMarkResolved(conflict)
 				}
@@ -72,11 +66,17 @@ public struct ConflictPreview: View {
 				.disabled(viewModel.isLoading || viewModel.isLoadingContent)
 
 				Menu("File Actions", systemImage: "ellipsis.circle") {
-					Button(currentFileResolutionTitle, systemImage: "arrow.down.doc") {
+					Button(
+						viewModel.fileActionTitle(conflict, .ours) + "…", systemImage: "arrow.down.doc",
+						role: conflict.hasOurs ? nil : .destructive
+					) {
 						viewModel.didResolve(conflict, using: .ours)
 					}
 					.disabled(!viewModel.canResolveFile(conflict))
-					Button(incomingFileResolutionTitle, systemImage: "arrow.down.doc.fill") {
+					Button(
+						viewModel.fileActionTitle(conflict, .theirs) + "…", systemImage: "arrow.down.doc.fill",
+						role: conflict.hasTheirs ? nil : .destructive
+					) {
 						viewModel.didResolve(conflict, using: .theirs)
 					}
 					.disabled(!viewModel.canResolveFile(conflict))
@@ -96,6 +96,15 @@ public struct ConflictPreview: View {
 			.background(.bar)
 			Divider()
 
+			if let content = viewModel.content, !content.hunks.isEmpty || viewModel.resolvedHunkCount > 0
+			{
+				Text("\(viewModel.resolvedHunkCount) resolved · \(content.hunks.count) remaining")
+					.font(.caption)
+					.foregroundStyle(.secondary)
+					.frame(maxWidth: .infinity, alignment: .leading)
+					.padding(.horizontal, 12)
+					.padding(.vertical, 6)
+			}
 			if searchModel.isPresented {
 				RepositoryFindBar(model: searchModel, prompt: "Find in Conflict")
 			}
@@ -111,7 +120,7 @@ public struct ConflictPreview: View {
 					message: "Check out the desired commit in the submodule, then choose Mark Resolved.",
 					systemImage: "arrow.triangle.branch"
 				)
-			} else if content.isPreviewLimited && content.hunks.isEmpty {
+			} else if content.isPreviewLimited && content.hunks.isEmpty && content.workingTree == nil {
 				EmptyStateView(
 					title: "File Too Large to Preview",
 					message: "Choose a version in File Actions or resolve the file in an editor.",
@@ -130,7 +139,16 @@ public struct ConflictPreview: View {
 				ScrollView(.vertical) {
 					LazyVStack(alignment: .leading, spacing: 12) {
 						if content.hunks.isEmpty {
-							fileComparison(content)
+							if let result = content.workingTree {
+								ConflictCodeSection(
+									title: content.hasConflictMarkers
+										? "Result · Review remaining markers" : "Result · Working Copy",
+									content: result, filePath: conflict.path, searchText: searchModel.query,
+									unavailableMessage: "Working copy unavailable")
+								DisclosureGroup("Compare Original Versions") { fileComparison(content) }
+							} else {
+								fileComparison(content)
+							}
 						} else {
 							ForEach(Array(content.hunks.enumerated()), id: \.element.id) { index, hunk in
 								ConflictHunkView(
@@ -169,6 +187,7 @@ public struct ConflictPreview: View {
 					.frame(maxWidth: .infinity, alignment: .leading)
 				}
 				.defaultScrollAnchor(.topLeading)
+				.id(content.hunks.isEmpty)
 			}
 		} else if viewModel.isLoadingContent {
 			LoadingStateView(title: "Loading Conflict")
@@ -209,7 +228,11 @@ public struct ConflictPreview: View {
 		}
 		var values: [String] = []
 		if content.hunks.isEmpty {
-			values.append(contentsOf: [content.current, content.incoming].compactMap { $0 })
+			if let result = content.workingTree {
+				values.append(result)
+			} else {
+				values.append(contentsOf: [content.current, content.incoming].compactMap { $0 })
+			}
 		} else {
 			for hunk in content.hunks {
 				values.append(hunk.current)
@@ -229,23 +252,4 @@ public struct ConflictPreview: View {
 		)
 	}
 
-	private var currentFileResolutionTitle: String {
-		if !conflict.hasOurs {
-			return "Delete File"
-		}
-		if !conflict.hasTheirs {
-			return "Keep File"
-		}
-		return viewModel.oursResolutionLabel
-	}
-
-	private var incomingFileResolutionTitle: String {
-		if !conflict.hasTheirs {
-			return "Delete File"
-		}
-		if !conflict.hasOurs {
-			return "Keep File"
-		}
-		return viewModel.theirsResolutionLabel
-	}
 }

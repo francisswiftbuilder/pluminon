@@ -14,6 +14,7 @@ enum CommitGraphLayoutBuilder {
 		commits: [GitCommit],
 		checksCancellation: Bool
 	) throws -> [CommitGraphItem] {
+		let visibleHashes = Set(commits.map(\.hash))
 		var columns: [CommitGraphColumn] = []
 		var nextColumnID = 0
 		var nextColorIndex = 0
@@ -46,7 +47,8 @@ enum CommitGraphLayoutBuilder {
 			var insertedParentCount = 0
 			var parentColumnIDs: [CommitGraphColumn.ID] = []
 
-			for (parentIndex, parentHash) in commit.parentHashes.enumerated() {
+			for (parentIndex, parentHash) in commit.parentHashes.enumerated()
+			where visibleHashes.contains(parentHash) {
 				if let existingLane = columns.firstIndex(where: { $0.targetHash == parentHash }) {
 					parentColumnIDs.append(columns[existingLane].id)
 					continue
@@ -89,10 +91,11 @@ enum CommitGraphLayoutBuilder {
 					colorIndex: column.colorIndex
 				)
 			}
+			let bottomLanes = Dictionary(uniqueKeysWithValues: columns.enumerated().map { ($1.id, $0) })
 			let continuingSegments: [CommitGraphSegment] = topColumns.enumerated().compactMap {
 				topLane, column in
 				guard column.id != currentColumn.id else { return nil }
-				guard let bottomLane = columns.firstIndex(where: { $0.id == column.id }) else {
+				guard let bottomLane = bottomLanes[column.id] else {
 					return nil
 				}
 				return CommitGraphSegment(
@@ -103,7 +106,7 @@ enum CommitGraphLayoutBuilder {
 				)
 			}
 			let parentSegments: [CommitGraphSegment] = parentColumnIDs.compactMap { columnID in
-				guard let bottomLane = columns.firstIndex(where: { $0.id == columnID }) else {
+				guard let bottomLane = bottomLanes[columnID] else {
 					return nil
 				}
 				let column = columns[bottomLane]

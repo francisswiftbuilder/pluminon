@@ -72,6 +72,9 @@ public struct ChangesListView<ConflictMenuContent: View>: View {
 	}
 
 	private var navigationSubtitle: String {
+		if viewModel.isFiltering {
+			return "\(viewModel.matchingCount) of \(viewModel.listedPaths.count) files"
+		}
 		guard viewModel.isAmendingCommit else {
 			return "\(viewModel.changes.count) working tree items"
 		}
@@ -81,7 +84,7 @@ public struct ChangesListView<ConflictMenuContent: View>: View {
 
 	private var changeList: some View {
 		Group {
-			if viewModel.displayedWorkingTreeChanges.isEmpty,
+			if viewModel.conflicts.isEmpty, viewModel.displayedWorkingTreeChanges.isEmpty,
 				!viewModel.isAmendingCommit || viewModel.amendChanges.isEmpty
 			{
 				EmptyStateView(
@@ -90,6 +93,14 @@ public struct ChangesListView<ConflictMenuContent: View>: View {
 				)
 			} else {
 				List(selection: selectedChangesBinding) {
+					if viewModel.isFiltering && viewModel.matchingCount == 0 {
+						VStack(alignment: .leading, spacing: 8) {
+							Text("No matching files").foregroundStyle(.secondary)
+							Button("Clear Filter") { viewModel.filterText = "" }
+								.buttonStyle(.link)
+						}
+						.padding(.vertical, 12)
+					}
 					conflictSection
 					amendSection
 					workingTreeSection(
@@ -105,10 +116,18 @@ public struct ChangesListView<ConflictMenuContent: View>: View {
 				}
 				.listStyle(.plain)
 				.safeAreaInset(edge: .bottom) {
-					TextField("Filter Files", text: $viewModel.filterText)
-						.textFieldStyle(.roundedBorder)
-						.padding(10)
-						.background(.bar)
+					HStack {
+						TextField("Filter Files", text: $viewModel.filterText)
+							.textFieldStyle(.roundedBorder)
+						if viewModel.isFiltering {
+							Button("Clear Filter", systemImage: "xmark.circle.fill") { viewModel.filterText = "" }
+								.labelStyle(.iconOnly)
+								.buttonStyle(.plain)
+								.help("Clear Filter")
+						}
+					}
+					.padding(10)
+					.background(.bar)
 				}
 			}
 		}
@@ -134,7 +153,7 @@ public struct ChangesListView<ConflictMenuContent: View>: View {
 
 	@ViewBuilder
 	private var amendSection: some View {
-		if viewModel.isAmendingCommit, !viewModel.amendChanges.isEmpty {
+		if viewModel.isAmendingCommit, !viewModel.filteredAmendChanges.isEmpty {
 			Section {
 				ForEach(viewModel.filteredAmendChanges) { change in
 					AmendChangeRow(change: change)

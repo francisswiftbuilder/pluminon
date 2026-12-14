@@ -187,9 +187,11 @@ final class RepositoryFocusedActionsViewModel {
 		let renameSelectedBranch: VoidAction?
 		if let selectedBranch {
 			rebaseSelectedBranch = {
+				guard dependencies.selectedBranch()?.id == selectedBranch.id else { return }
 				actions.rebase(selectedBranch)
 			}
 			renameSelectedBranch = {
+				guard dependencies.selectedBranch()?.id == selectedBranch.id else { return }
 				actions.renameBranch(selectedBranch)
 			}
 		} else {
@@ -199,14 +201,17 @@ final class RepositoryFocusedActionsViewModel {
 		let cherryPickSelectedCommit: VoidAction?
 		let revertSelectedCommit: VoidAction?
 		let resetSelectedCommit: VoidAction?
-		if let selectedCommit {
+		if let selectedCommit, operationState.isIdle, !operationState.isDetached {
 			cherryPickSelectedCommit = {
+				guard dependencies.selectedCommit()?.id == selectedCommit.id else { return }
 				actions.cherryPick(selectedCommit)
 			}
 			revertSelectedCommit = {
+				guard dependencies.selectedCommit()?.id == selectedCommit.id else { return }
 				actions.revert(selectedCommit)
 			}
 			resetSelectedCommit = {
+				guard dependencies.selectedCommit()?.id == selectedCommit.id else { return }
 				actions.reset(selectedCommit)
 			}
 		} else {
@@ -219,12 +224,15 @@ final class RepositoryFocusedActionsViewModel {
 		let deleteSelectedRemote: VoidAction?
 		if let selectedRemote {
 			renameSelectedRemote = {
+				guard dependencies.selectedRemote()?.id == selectedRemote.id else { return }
 				actions.renameRemote(selectedRemote)
 			}
 			editSelectedRemote = {
+				guard dependencies.selectedRemote()?.id == selectedRemote.id else { return }
 				actions.editRemote(selectedRemote)
 			}
 			deleteSelectedRemote = {
+				guard dependencies.selectedRemote()?.id == selectedRemote.id else { return }
 				actions.deleteRemote(selectedRemote)
 			}
 		} else {
@@ -232,7 +240,7 @@ final class RepositoryFocusedActionsViewModel {
 			editSelectedRemote = nil
 			deleteSelectedRemote = nil
 		}
-		return RepositoryFocusedActions(
+		var result = RepositoryFocusedActions(
 			refresh: actions.refresh,
 			newBranch: dependencies.canCreateBranch() ? actions.newBranch : nil,
 			fetchAll: dependencies.canFetch() ? actions.fetchAll : nil,
@@ -259,5 +267,7 @@ final class RepositoryFocusedActionsViewModel {
 			editSelectedRemote: editSelectedRemote,
 			deleteSelectedRemote: deleteSelectedRemote
 		)
+		result.selectedCommitHash = selectedCommit?.shortHash
+		return result
 	}
 }

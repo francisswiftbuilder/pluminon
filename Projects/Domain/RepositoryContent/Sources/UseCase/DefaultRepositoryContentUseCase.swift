@@ -24,7 +24,7 @@ public struct DefaultRepositoryContentUseCase: RepositoryContentUseCase {
 		async let history = loadHistory(at: repositoryURL)
 		async let branches = repository.requestBranches(at: repositoryURL)
 		async let remotes = repository.requestRemotes(at: repositoryURL)
-		async let operationState = repository.requestOperationState(at: repositoryURL)
+		async let reviewed = repository.requestReviewedState(at: repositoryURL)
 		async let tags = loadTags(at: repositoryURL)
 		async let stashes = repository.requestStashes(at: repositoryURL)
 		async let fileTree = readTree(repositoryURL)
@@ -36,12 +36,12 @@ public struct DefaultRepositoryContentUseCase: RepositoryContentUseCase {
 			commits: historyResult.commits,
 			branches: branches,
 			remotes: remotes,
-			operationState: operationState,
+			operationState: reviewed.state,
 			tags: tagResult.tags,
 			stashes: stashes,
 			fileTree: fileTree,
 			historyWarning: historyResult.warning,
-			tagsWarning: tagResult.warning
+			tagsWarning: tagResult.warning, commitReview: reviewed.review
 		)
 	}
 
@@ -80,21 +80,25 @@ public struct DefaultRepositoryContentUseCase: RepositoryContentUseCase {
 	{
 		async let changes = repository.requestWorkingTreeChanges(at: repositoryURL)
 		async let amendChanges = repository.requestAmendChanges(at: repositoryURL)
-		async let operationState = repository.requestOperationState(at: repositoryURL)
-		let fileTree =
-			snapshot.commits.isEmpty
-			? try await readTree(repositoryURL) : snapshot.fileTree
+		async let reviewed = repository.requestReviewedState(at: repositoryURL)
+		async let fileTree = readTree(repositoryURL)
+		let review = try await reviewed.review
+		if review?.headHash != snapshot.commitReview?.headHash
+			|| review?.branchReference != snapshot.commitReview?.branchReference
+		{
+			return try await loadSnapshot(at: repositoryURL)
+		}
 		return try await RepositorySnapshot(
 			changes: changes,
 			amendChanges: amendChanges,
 			commits: snapshot.commits,
 			branches: snapshot.branches,
 			remotes: snapshot.remotes,
-			operationState: operationState,
+			operationState: reviewed.state,
 			tags: snapshot.tags,
 			stashes: snapshot.stashes,
 			fileTree: fileTree,
 			historyWarning: snapshot.historyWarning,
-			tagsWarning: snapshot.tagsWarning)
+			tagsWarning: snapshot.tagsWarning, commitReview: review)
 	}
 }

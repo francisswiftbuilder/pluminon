@@ -74,7 +74,7 @@ public struct StashesView: View {
 				}
 			}
 		}
-		.frame(maxWidth: .infinity, maxHeight: .infinity)
+		.frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
 		.safeAreaInset(edge: .bottom, spacing: 0) {
 			StashActionBar(viewModel: stashesViewModel) {
 				if let stash = stashesViewModel.selectedStash {
@@ -94,7 +94,9 @@ public struct StashesView: View {
 			}
 		} message: {
 			if let stash = stashesViewModel.pendingDrop?.stash {
-				Text("\(stash.reference) · \(stash.subject) will be permanently removed.")
+				Text(
+					"\(stash.reference) · \(stash.subject) will be removed from the stash list. Git will keep a local recovery reference at refs/pluminon/stash-recovery/\(stash.hash)."
+				)
 			}
 		}
 	}

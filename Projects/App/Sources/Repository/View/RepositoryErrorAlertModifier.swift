@@ -3,6 +3,7 @@ import SwiftUI
 
 struct RepositoryErrorAlertModifier: ViewModifier {
 	@Environment(\.openSettings) private var openSettings
+	@Environment(\.pluminonSettingsTab) private var settingsTab
 	@Binding var message: String?
 	var title: LocalizedStringKey = "Git Error"
 
@@ -16,7 +17,14 @@ struct RepositoryErrorAlertModifier: ViewModifier {
 					NSPasteboard.general.setString(message, forType: .string)
 				}
 				if message.localizedCaseInsensitiveContains("settings") {
-					Button("Open Settings…") { openSettings() }
+					Button("Open Settings…") {
+						if message.contains("Settings → Accounts") {
+							settingsTab?.wrappedValue = .accounts
+						} else if message.contains("Settings → General") {
+							settingsTab?.wrappedValue = .general
+						}
+						openSettings()
+					}
 				}
 			} message: { message in
 				Text(message)

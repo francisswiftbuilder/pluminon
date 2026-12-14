@@ -231,7 +231,11 @@ struct WorkspaceChildViewModelTests {
 			RepositorySnapshot(
 				changes: [],
 				amendChanges: [],
-				commits: [],
+				commits: [
+					.init(
+						hash: branch.hash, shortHash: branch.shortHash, parentHashes: [], author: "Pluminon",
+						date: .distantPast, references: [], subject: "Branch tip", body: "")
+				],
 				branches: [branch],
 				remotes: [],
 				operationState: .normal,
@@ -241,6 +245,8 @@ struct WorkspaceChildViewModelTests {
 			)
 		)
 		workspace.referencesViewModel.selectedBranchID = branch.id
+		#expect(workspace.focusedActionsViewModel.focusedActions.rebaseSelectedBranch == nil)
+		workspace.viewModel.navigation.selectSidebarItem(.branch(id: branch.id))
 		workspace.onAppear()
 		await Task.yield()
 

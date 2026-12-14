@@ -56,6 +56,8 @@ struct SwiftDataSavedRepositoryStoreTests {
 
 		#expect(try #require(store.requestRepositories().first).isSelected)
 
+		try store.requestSelectRepository(id: UUID())
+		#expect(try #require(store.requestRepositories().first).isSelected)
 		try store.requestRemoveRepository(id: savedRepository.id, selecting: nil)
 
 		#expect(try store.requestRepositories().isEmpty)

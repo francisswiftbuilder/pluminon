@@ -3,6 +3,8 @@ import SwiftUI
 struct RepositoryCommands: Commands {
 	@FocusedValue(\.repositoryActions) private var actions
 
+	private var commitLabel: String { actions?.selectedCommitHash ?? "Selected Commit" }
+
 	var body: some Commands {
 		CommandMenu("Repository") {
 			Button("New Branch…") { actions?.newBranch?() }
@@ -13,7 +15,7 @@ struct RepositoryCommands: Commands {
 			Divider()
 			Button("Fetch All Remotes") { actions?.fetchAll?() }
 				.disabled(actions?.fetchAll == nil)
-			Button("Pull Current Branch") { actions?.pull?() }
+			Button(actions?.pullTitle ?? "Pull Current Branch") { actions?.pull?() }
 				.disabled(actions?.pull == nil)
 			if let remoteNames = actions?.pushRemoteNames, !remoteNames.isEmpty {
 				Menu("Push Current Branch") {
@@ -23,7 +25,7 @@ struct RepositoryCommands: Commands {
 				}
 				.disabled(actions?.pushToRemote == nil)
 			} else {
-				Button("Push Current Branch") { actions?.push?() }
+				Button(actions?.pushTitle ?? "Push Current Branch") { actions?.push?() }
 					.disabled(actions?.push == nil)
 			}
 			Divider()
@@ -31,10 +33,12 @@ struct RepositoryCommands: Commands {
 				.disabled(actions?.stageSelectedChanges == nil)
 			Button("Unstage Selected Changes") { actions?.unstageSelectedChanges?() }
 				.disabled(actions?.unstageSelectedChanges == nil)
-			Button("Stage All Changes") { actions?.stageAllChanges?() }
+			Button(actions?.stageAllTitle ?? "Stage All Changes") { actions?.stageAllChanges?() }
 				.disabled(actions?.stageAllChanges == nil)
-			Button("Unstage All Changes") { actions?.unstageAllChanges?() }
+			Button(actions?.unstageAllTitle ?? "Unstage All Changes") { actions?.unstageAllChanges?() }
 				.disabled(actions?.unstageAllChanges == nil)
+			Button("Save Stash…") { actions?.saveStash?() }
+				.disabled(actions?.saveStash == nil)
 			Divider()
 			Button("View Conflicts") { actions?.viewConflicts?() }
 				.disabled(actions?.viewConflicts == nil)
@@ -51,11 +55,11 @@ struct RepositoryCommands: Commands {
 			.disabled(actions?.rebaseSelectedBranch == nil)
 			Button("Rename Selected Branch…") { actions?.renameSelectedBranch?() }
 				.disabled(actions?.renameSelectedBranch == nil)
-			Button("Cherry-pick Selected Commit") { actions?.cherryPickSelectedCommit?() }
+			Button("Cherry-pick \(commitLabel)") { actions?.cherryPickSelectedCommit?() }
 				.disabled(actions?.cherryPickSelectedCommit == nil)
-			Button("Revert Selected Commit") { actions?.revertSelectedCommit?() }
+			Button("Revert \(commitLabel)") { actions?.revertSelectedCommit?() }
 				.disabled(actions?.revertSelectedCommit == nil)
-			Button("Reset Current Branch to Selected Commit…") { actions?.resetSelectedCommit?() }
+			Button("Reset Current Branch to \(commitLabel)…") { actions?.resetSelectedCommit?() }
 				.disabled(actions?.resetSelectedCommit == nil)
 			Divider()
 			Button("Add Remote…") { actions?.addRemote?() }

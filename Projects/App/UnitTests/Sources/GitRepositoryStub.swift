@@ -139,6 +139,11 @@ struct GitRepositoryStub: GitRepository {
 	}
 	func requestBranches(at repositoryURL: URL) async throws -> [GitBranch] { branches }
 	func requestRemotes(at repositoryURL: URL) async throws -> [GitRemote] { remotes }
+	func requestReviewedState(at repositoryURL: URL) async throws
+		-> (state: RepositoryOperationState, review: RepositorySnapshot.CommitReview?)
+	{
+		(operationState, nil)
+	}
 	func requestOperationState(at repositoryURL: URL) async throws -> RepositoryOperationState {
 		operationState
 	}
@@ -195,9 +200,15 @@ struct GitRepositoryStub: GitRepository {
 		await diffGate?.enter(GitDiffGateLabel.stashImageDiff(path: path))
 		return GitImageDiff(before: nil, after: Data(path.utf8))
 	}
+	func requestStage(paths: [String], at repositoryURL: URL) async throws {
+		for item in paths { try await requestStage(path: item, at: repositoryURL) }
+	}
 	func requestStage(path: String, at repositoryURL: URL) async throws {
 		await recorder?.record(.stage(path: path))
 		await mutationGate?.enter(GitDiffGateLabel.stage(path: path))
+	}
+	func requestUnstage(changes: [WorkingTreeChange], at repositoryURL: URL) async throws {
+		for item in changes { try await requestUnstage(change: item, at: repositoryURL) }
 	}
 	func requestUnstage(change: WorkingTreeChange, at repositoryURL: URL) async throws {}
 	func requestApplyDiffLine(
@@ -219,7 +230,9 @@ struct GitRepositoryStub: GitRepository {
 		options: GitDiffOptions,
 		at repositoryURL: URL
 	) async throws {}
-	func requestAmendWithoutEditingMessage(expecting branch: GitBranch, at repositoryURL: URL)
+	func requestAmendWithoutEditingMessage(
+		expecting branch: GitBranch, review: RepositorySnapshot.CommitReview?, at repositoryURL: URL
+	)
 		async throws
 	{}
 	func requestDiscardContext(for changes: [WorkingTreeChange], at repositoryURL: URL) async throws
@@ -229,12 +242,15 @@ struct GitRepositoryStub: GitRepository {
 	}
 
 	func requestDiscard(_ context: GitDiscardContext, at repositoryURL: URL) async throws {}
+	func requestUnstageFromAmend(changes: [GitAmendChange], at repositoryURL: URL) async throws {
+		for item in changes { try await requestUnstageFromAmend(change: item, at: repositoryURL) }
+	}
 	func requestUnstageFromAmend(change: GitAmendChange, at repositoryURL: URL) async throws {}
 	func requestCommit(
 		subject: String,
 		body: String,
 		amending branch: GitBranch?,
-		at repositoryURL: URL
+		review: RepositorySnapshot.CommitReview?, at repositoryURL: URL
 	) async throws {}
 	func requestSwitchBranch(named name: String, at repositoryURL: URL) async throws {}
 	func requestCreateBranch(named name: String, at repositoryURL: URL) async throws {
@@ -324,6 +340,7 @@ struct GitRepositoryStub: GitRepository {
 	func requestPerformOperationAction(
 		_ action: RepositoryOperationAction,
 		for operation: RepositoryOperationKind,
+		expecting reviewed: RepositoryOperation?,
 		at repositoryURL: URL
 	) async throws {}
 	func requestReset(
@@ -371,7 +388,8 @@ struct GitRepositoryStub: GitRepository {
 		at repositoryURL: URL
 	) async throws {}
 	func requestPush(
-		_ target: GitPushTarget, expecting currentBranch: GitBranch?, at repositoryURL: URL
+		_ target: GitPushTarget, expecting currentBranch: GitBranch?, remotes: [GitRemote]?,
+		at repositoryURL: URL
 	) async throws {
 		await recorder?.record(.push(target))
 	}
@@ -393,16 +411,20 @@ struct GitRepositoryStub: GitRepository {
 		pushURL: String?,
 		at repositoryURL: URL
 	) async throws {}
-	func requestRenameRemote(named name: String, to newName: String, at repositoryURL: URL)
+	func requestRenameRemote(
+		named name: String, to newName: String, expecting reviewed: GitRemote?, at repositoryURL: URL
+	)
 		async throws
 	{}
 	func requestUpdateRemote(
 		named name: String,
 		fetchURL: String,
 		pushURL: String?,
-		at repositoryURL: URL
+		expecting reviewed: GitRemote?, at repositoryURL: URL
 	) async throws {}
-	func requestDeleteRemote(named name: String, at repositoryURL: URL) async throws {}
+	func requestDeleteRemote(
+		named name: String, expecting reviewed: GitRemote?, at repositoryURL: URL
+	) async throws {}
 	func requestDeleteRemoteBranch(_ branch: GitRemoteBranch, at repositoryURL: URL) async throws
 		-> GitBranchDeletionOutcome
 	{

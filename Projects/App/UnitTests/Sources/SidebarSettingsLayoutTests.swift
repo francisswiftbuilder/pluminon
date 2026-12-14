@@ -186,6 +186,7 @@ struct SidebarSettingsLayoutTests {
 			client: GitHubAuthenticationClient(session: URLSession(configuration: configuration)),
 			defaults: defaults, configurationURL: PluminonRuntimeConfiguration.gitIdentityURL)
 		account.load()
+		var cloneRequests: [String] = []
 		let size = CGSize(width: width, height: 520)
 		let controller = NSHostingController(rootView: AnyView(EmptyView()))
 		let window = makeWindow(controller: controller, size: size, colorScheme: colorScheme)
@@ -196,7 +197,7 @@ struct SidebarSettingsLayoutTests {
 				source: .remote, accountViewModel: account, repositories: [], isWorking: false,
 				onOpenRepository: {},
 				onOpenSavedRepository: { _ in }, onRemoveSavedRepository: { _ in },
-				onCloneRepository: { _ in }, onCancel: {}
+				onCloneRepository: { cloneRequests.append($0) }, onCancel: {}
 			)
 			.frame(width: size.width, height: size.height)
 			.environment(\.colorScheme, colorScheme))
@@ -225,10 +226,12 @@ struct SidebarSettingsLayoutTests {
 		try #require(window.makeFirstResponder(originalTable))
 		originalTable.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
 		try await settle(controller.view)
+		#expect(originalTable.selectedRow == 0)
 		try #require(window.makeFirstResponder(searchField))
 		for (character, keyCode, expectedText) in [
 			("i", UInt16(34), "i"), ("x", UInt16(7), "ix"), ("z", UInt16(6), "ixz"),
 			("\u{7f}", UInt16(51), "ix"), ("\u{7f}", UInt16(51), "i"),
+			("\r", UInt16(36), "i"),
 		] {
 			let event = try #require(
 				NSEvent.keyEvent(
@@ -248,7 +251,9 @@ struct SidebarSettingsLayoutTests {
 		}
 
 		let table = try #require(repositoryTable(in: controller.view))
-		#expect(table.selectedRow == 0)
+		#expect(table.numberOfRows == 1)
+		#expect(table.selectedRowIndexes.isEmpty)
+		#expect(cloneRequests.isEmpty)
 		let firstRow = controller.view.convert(table.rect(ofRow: 0), from: table)
 		let searchBounds = controller.view.convert(searchField.bounds, from: searchField)
 		#expect(firstRow.minY >= searchBounds.maxY)

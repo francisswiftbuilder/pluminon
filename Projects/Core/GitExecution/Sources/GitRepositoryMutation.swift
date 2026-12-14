@@ -178,9 +178,11 @@ extension GitRepositoryCommands {
 	public func requestMutation<Value: Sendable>(
 		at repositoryURL: URL, _ operation: @Sendable () async throws -> Value
 	) async throws -> Value {
-		let url = try await requestCommonGitDirectory(at: repositoryURL)
-		return try await GitRepositoryMutationCoordinator.shared.withMutation(
-			at: url, operation: operation)
+		try await runner.withSelectedAccount {
+			let url = try await requestCommonGitDirectory(at: repositoryURL)
+			return try await GitRepositoryMutationCoordinator.shared.withMutation(
+				at: url, operation: operation)
+		}
 	}
 
 	public func requestCommonGitDirectory(at repositoryURL: URL) async throws -> URL {

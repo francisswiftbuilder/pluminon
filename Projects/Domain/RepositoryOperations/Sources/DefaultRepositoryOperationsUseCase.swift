@@ -52,10 +52,11 @@ public struct DefaultRepositoryOperationsUseCase: RepositoryOperationsUseCase {
 
 	public func perform(
 		_ action: RepositoryOperationAction,
-		for operation: RepositoryOperationKind,
+		for operation: RepositoryOperation,
 		at repositoryURL: URL
 	) async throws -> RepositorySnapshot {
-		try await repository.requestPerformOperationAction(action, for: operation, at: repositoryURL)
+		try await repository.requestPerformOperationAction(
+			action, for: operation.kind, expecting: operation, at: repositoryURL)
 		return try await loadSnapshot(repositoryURL)
 	}
 

@@ -424,6 +424,72 @@ struct ChangesViewModelTests {
 		#expect(model.pendingConfirmation == nil)
 	}
 
+	@Test
+	func filteringLimitsVisibleActionsAndClearsHiddenSelections() async throws {
+		let first = WorkingTreeChange(
+			path: "First.swift", previousPath: nil, indexState: .modified, workingTreeState: .modified)
+		let second = WorkingTreeChange(
+			path: "Second.txt", previousPath: nil, indexState: .modified, workingTreeState: .modified)
+		let snapshot = makeSnapshot(changes: [first, second])
+		let recorded = Mutex<[[String]]>([])
+		let model = makeViewModel(
+			changesUseCase: ChangesUseCaseStub(stageOperation: { changes, _ in
+				recorded.withLock { $0.append(changes.map(\.path)) }
+				return snapshot
+			}))
+		model.apply(snapshot)
+		await model.didSelectChanges([.staged(first.id), .unstaged(first.id)])
+		#expect(model.selectedFilePaths == [first.path])
+		#expect(model.selectedDiffItems.count == 2)
+		model.filterText = ".txt"
+		#expect(model.selectedChangeIDs == [.staged(second.id)])
+		#expect(model.includedCount == 2)
+		#expect(model.hiddenIncludedCount == 1)
+		model.didRequestStageVisible()
+		for _ in 0..<100 {
+			if !model.isLoading { break }
+			try await Task.sleep(for: .milliseconds(5))
+		}
+		#expect(!model.isLoading)
+		model.didRequestStageAllChanges()
+		for _ in 0..<100 {
+			if !model.isLoading { break }
+			try await Task.sleep(for: .milliseconds(5))
+		}
+		#expect(!model.isLoading)
+		#expect(recorded.withLock { $0 } == [[second.path], [first.path, second.path]])
+		model.filterText = "Missing"
+		#expect(model.matchingCount == 0)
+		#expect(model.selectedChangeIDs.isEmpty)
+		#expect(model.hiddenIncludedCount == 2)
+	}
+
+	@Test
+	func selectedLineTotalsCountBothSidesOfAPartiallyStagedFile() async throws {
+		let change = WorkingTreeChange(
+			path: "file.txt", previousPath: nil,
+			indexState: .modified, workingTreeState: .modified)
+		let selection = makeViewModel()
+		selection.apply(makeSnapshot(changes: [change]))
+		await selection.didSelectChanges([.staged(change.id), .unstaged(change.id)])
+		var useCase = ChangesUseCaseStub()
+		useCase.diffOperation = { _, source, _, _ in
+			let header = "diff --git a/file.txt b/file.txt\n--- a/file.txt\n+++ b/file.txt\n"
+			return header
+				+ (source == .staged ? "@@ -1 +1 @@\n-old\n+current\n" : "@@ -1 +1,2 @@\n current\n+new\n")
+		}
+		let model = ChangesDiffViewModel(
+			dependencies: .init(
+				changesUseCase: useCase, preferences: WorkspaceDiffPreferences(),
+				repositoryURL: { URL(fileURLWithPath: "/repo") }),
+			actions: .init(
+				didApplyMutation: { _, _, _ in Issue.record("Unexpected mutation") },
+				didReceiveError: { Issue.record("\($0)") }))
+		let totals = try await model.lineTotals(for: selection.selectedDiffItems)
+		#expect(totals.additions == 2)
+		#expect(totals.deletions == 1)
+	}
+
 	private func makeViewModel(
 		changesUseCase: ChangesUseCaseStub = ChangesUseCaseStub(),
 		didProduceSnapshot: @escaping @MainActor (RepositorySnapshot) -> Void = { _ in },

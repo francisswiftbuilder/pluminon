@@ -17,27 +17,22 @@ public struct DefaultRepositoryChangesUseCase: RepositoryChangesUseCase {
 	public func stage(_ changes: [WorkingTreeChange], at repositoryURL: URL) async throws
 		-> RepositorySnapshot
 	{
-		for change in changes where change.hasWorkingTreeChange {
-			try await repository.requestStage(path: change.path, at: repositoryURL)
-		}
+		try await repository.requestStage(
+			paths: changes.filter(\.hasWorkingTreeChange).map(\.path), at: repositoryURL)
 		return try await loadSnapshot(repositoryURL)
 	}
 
 	public func unstage(_ changes: [WorkingTreeChange], at repositoryURL: URL) async throws
 		-> RepositorySnapshot
 	{
-		for change in changes where change.isStaged {
-			try await repository.requestUnstage(change: change, at: repositoryURL)
-		}
+		try await repository.requestUnstage(changes: changes.filter(\.isStaged), at: repositoryURL)
 		return try await loadSnapshot(repositoryURL)
 	}
 
 	public func unstageFromAmend(_ changes: [GitAmendChange], at repositoryURL: URL) async throws
 		-> RepositorySnapshot
 	{
-		for change in changes {
-			try await repository.requestUnstageFromAmend(change: change, at: repositoryURL)
-		}
+		try await repository.requestUnstageFromAmend(changes: changes, at: repositoryURL)
 		return try await loadSnapshot(repositoryURL)
 	}
 

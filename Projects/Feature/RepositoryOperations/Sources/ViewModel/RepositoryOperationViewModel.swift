@@ -238,13 +238,14 @@ public final class RepositoryOperationViewModel {
 			action != .continue || conflicts.isEmpty
 		else { return }
 		requestMutation {
-			try await operationsUseCase.perform(action, for: operation.kind, at: repositoryURL)
+			try await operationsUseCase.perform(action, for: operation, at: repositoryURL)
 		}
 	}
 
 	public func didPresentOperationAction(_ action: RepositoryOperationAction) {
-		guard let operation = operationState.operation, action != .continue else { return }
-		pendingConfirmation = .operation(action, operation.kind)
+		guard let url = repositoryURL(), let operation = operationState.operation, action != .continue
+		else { return }
+		pendingConfirmation = .operation(action, operation, url)
 	}
 
 	public func didViewConflicts() {
@@ -254,7 +255,11 @@ public final class RepositoryOperationViewModel {
 
 	func didConfirm(_ confirmation: RepositoryOperationConfirmation) {
 		switch confirmation {
-		case .operation(let action, let operation):
+		case .operation(let action, let operation, let url):
+			guard url == repositoryURL(), operationState.operation == operation else {
+				didReceiveError("The Git operation changed. Review it again.")
+				return
+			}
 			requestOperationAction(action, operation: operation)
 		case .hardReset(let presentation):
 			requestReset(presentation, mode: .hard)
@@ -273,12 +278,12 @@ public final class RepositoryOperationViewModel {
 
 	private func requestOperationAction(
 		_ action: RepositoryOperationAction,
-		operation: RepositoryOperationKind
+		operation: RepositoryOperation
 	) {
 		guard
 			let repositoryURL = repositoryURL(),
 			let operationsUseCase,
-			operationState.operation?.kind == operation
+			operationState.operation == operation
 		else { return }
 		requestMutation {
 			try await operationsUseCase.perform(action, for: operation, at: repositoryURL)

@@ -183,6 +183,10 @@ public struct LocalGitConflictsRepository: GitConflictsRepository, GitConflictsR
 		let base = stageContents.0.flatMap { String(data: $0, encoding: .utf8) }
 		let current = stageContents.1.flatMap { String(data: $0, encoding: .utf8) }
 		let incoming = stageContents.2.flatMap { String(data: $0, encoding: .utf8) }
+		let attribute = try await runner.requestRun(
+			arguments: ["check-attr", "-z", "conflict-marker-size", "--", conflict.path],
+			at: repositoryURL)
+		let markerLength = attribute.standardOutput.split(separator: "\0").last.flatMap { Int($0) } ?? 7
 		let workingTree = worktree.data.flatMap { String(data: $0, encoding: .utf8) }
 		return GitConflictContent(
 			base: base,
@@ -196,6 +200,7 @@ public struct LocalGitConflictsRepository: GitConflictsRepository, GitConflictsR
 			workingTreeData: worktree.data,
 			indexEntries: indexEntries,
 			largeWorkingTreeDigest: worktree.digest,
+			markerLength: markerLength > 0 ? markerLength : 7,
 			isPreviewLimited: worktree.digest != nil
 				|| (conflict.hasBase && stageContents.0 == nil)
 				|| (conflict.hasOurs && stageContents.1 == nil)

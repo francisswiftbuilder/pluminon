@@ -10,6 +10,14 @@ public final class CommitViewModel {
 
 	public typealias Dependencies = CommitDependencies
 
+	private struct Draft {
+		let subject: String
+		let body: String
+	}
+
+	private var regularDraft: Draft?
+	private var amendDrafts: [String: Draft] = [:]
+	public private(set) var refreshWarning: String?
 	var subject = ""
 	var body = ""
 	public private(set) var isAmendingCommit = false
@@ -20,6 +28,7 @@ public final class CommitViewModel {
 	private let actions: Actions
 	private var commits: [GitCommit] = []
 	private var currentBranch: GitBranch?
+	private var commitReview: RepositorySnapshot.CommitReview?
 	@ObservationIgnored private var mutationTask: Task<Void, Never>?
 	private var activeMutationRequestID: Int?
 	private var mutationRequestSequence = 0
@@ -52,18 +61,35 @@ public final class CommitViewModel {
 		availability.isDetached
 	}
 
-	var canCommit: Bool {
-		!subject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-			&& (isAmendingCommit || hasStagedChanges)
-			&& !isDetached
-			&& !isLoading
+	var commitDisabledReason: String? {
+		if isLoading { return "Updating repository…" }
+		if refreshWarning != nil { return "Refresh the repository before committing again." }
+		if availability.conflictCount > 0 {
+			return availability.conflictCount == 1
+				? "Resolve 1 conflict first" : "Resolve \(availability.conflictCount) conflicts first"
+		}
+		if isDetached { return "Switch to a branch to commit" }
+		if !isAmendingCommit && !hasStagedChanges { return "Stage files to commit" }
+		if subject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+			return "Enter a commit summary"
+		}
+		return nil
+	}
+
+	var canCommit: Bool { commitDisabledReason == nil }
+
+	var amendTarget: String? {
+		guard isAmendingCommit, let currentBranch else { return nil }
+		return [currentBranch.shortHash, currentCommit?.subject].compactMap { $0 }.joined(
+			separator: " · ")
 	}
 
 	var canAmendCommit: Bool {
-		currentBranch != nil && !isDetached && !isLoading
+		currentBranch != nil && availability.conflictCount == 0 && !isDetached && !isLoading
 	}
 
 	public func apply(_ snapshot: RepositorySnapshot) {
+		refreshWarning = nil
 		dependencies.planningActions?.apply(snapshot)
 		let branch = snapshot.operationState.isIdle ? snapshot.branches.first(where: \.isCurrent) : nil
 		if isAmendingCommit,
@@ -72,8 +98,15 @@ public final class CommitViewModel {
 			setAmendingCommit(false)
 		}
 		currentBranch = branch
+		commitReview = snapshot.commitReview
+		var conflicts = Set(snapshot.operationState.conflicts.map(\.path))
+		for change in snapshot.changes
+		where change.indexState == .unmerged || change.workingTreeState == .unmerged {
+			conflicts.insert(change.path)
+		}
 		let nextAvailability = CommitAvailability(
-			hasStagedChanges: snapshot.changes.contains(where: \.isStaged),
+			hasStagedChanges: snapshot.changes.contains { $0.isStaged && !conflicts.contains($0.path) },
+			conflictCount: conflicts.count,
 			hasCommits: branch != nil || !snapshot.commits.isEmpty,
 			isDetached: snapshot.operationState.isDetached
 		)
@@ -85,12 +118,16 @@ public final class CommitViewModel {
 
 	public func reset() {
 		onDisappear()
+		setAmendingCommit(false)
+		regularDraft = nil
+		amendDrafts.removeAll()
+		refreshWarning = nil
 		subject = ""
 		body = ""
 		commits = []
 		currentBranch = nil
+		commitReview = nil
 		availability = .empty
-		setAmendingCommit(false)
 	}
 
 	public func onDisappear() {
@@ -112,21 +149,26 @@ public final class CommitViewModel {
 			? ""
 			: trimmedBody
 		let branch = isAmendingCommit ? currentBranch : nil
+		let review = commitReview
 		let changesUseCase = dependencies.changesUseCase
 		requestMutation {
 			try await changesUseCase.commit(
 				subject: subject,
 				body: body,
 				amending: branch,
+				review: review,
 				at: repositoryURL
 			)
 		} didSucceed: { [weak self] in
 			guard let self else { return }
-			if self.subject == submittedSubject, self.body == submittedBody {
+			if let branch {
+				guard self.isAmendingCommit, self.currentBranch?.hash == branch.hash else { return }
+				self.setAmendingCommit(false)
+				self.amendDrafts[branch.hash] = nil
+			} else if self.subject == submittedSubject, self.body == submittedBody {
 				self.subject = ""
 				self.body = ""
 			}
-			self.setAmendingCommit(false)
 		}
 	}
 
@@ -137,10 +179,12 @@ public final class CommitViewModel {
 			hasStagedChanges,
 			canAmendCommit
 		else { return }
+		let review = commitReview
 		let changesUseCase = dependencies.changesUseCase
 		requestMutation {
 			try await changesUseCase.amendWithoutEditingMessage(
 				expecting: currentBranch,
+				review: review,
 				at: repositoryURL
 			)
 		}
@@ -149,12 +193,6 @@ public final class CommitViewModel {
 	func didSetAmendingCommit(_ isAmending: Bool) {
 		guard !isAmending || canAmendCommit else { return }
 		setAmendingCommit(isAmending)
-		if isAmending, subject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-			subject = currentCommit?.subject ?? ""
-		}
-		if isAmending, body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-			body = currentCommit?.body ?? ""
-		}
 	}
 
 	private var currentCommit: GitCommit? {
@@ -163,12 +201,25 @@ public final class CommitViewModel {
 
 	private func setAmendingCommit(_ isAmending: Bool) {
 		guard isAmendingCommit != isAmending else { return }
+		if isAmending, let currentBranch {
+			regularDraft = Draft(subject: subject, body: body)
+			let draft = amendDrafts[currentBranch.hash]
+			subject = draft?.subject ?? currentCommit?.subject ?? ""
+			body = draft?.body ?? currentCommit?.body ?? ""
+		} else if let regularDraft {
+			if let currentBranch {
+				amendDrafts[currentBranch.hash] = Draft(subject: subject, body: body)
+			}
+			subject = regularDraft.subject
+			body = regularDraft.body
+			self.regularDraft = nil
+		}
 		isAmendingCommit = isAmending
 		actions.didChangeAmendingCommit(isAmending)
 	}
 
 	private func requestMutation(
-		_ operation: @escaping @MainActor () async throws -> RepositorySnapshot,
+		_ operation: @escaping @MainActor () async throws -> RepositoryReferenceMutationResult,
 		didSucceed: @escaping @MainActor () -> Void = {}
 	) {
 		guard !isLoading, let expectedRepositoryURL = dependencies.repositoryURL() else { return }
@@ -178,13 +229,35 @@ public final class CommitViewModel {
 			defer { self?.finishMutation(id: requestID) }
 			do {
 				try Task.checkCancellation()
-				let snapshot = try await operation()
+				let result = try await operation()
 				try Task.checkCancellation()
 				guard let self, !Task.isCancelled, self.activeMutationRequestID == requestID,
 					self.dependencies.repositoryURL() == expectedRepositoryURL
 				else { return }
 				didSucceed()
-				actions.didProduceSnapshot(snapshot)
+				if let snapshot = result.snapshot {
+					actions.didProduceSnapshot(snapshot)
+				} else {
+					setAmendingCommit(false)
+					availability = .empty
+					currentBranch = nil
+					commitReview = nil
+					do {
+						let snapshot = try await dependencies.contentUseCase.loadSnapshot(
+							at: expectedRepositoryURL)
+						guard !Task.isCancelled, activeMutationRequestID == requestID,
+							dependencies.repositoryURL() == expectedRepositoryURL
+						else { return }
+						actions.didProduceSnapshot(snapshot)
+					} catch {
+						guard !Task.isCancelled, activeMutationRequestID == requestID,
+							dependencies.repositoryURL() == expectedRepositoryURL
+						else { return }
+						refreshWarning = "Commit succeeded. Refresh failed. " + error.localizedDescription
+						return
+					}
+				}
+				if result.snapshot != nil, let message = result.message { actions.didReceiveError(message) }
 			} catch is CancellationError {
 				return
 			} catch {
